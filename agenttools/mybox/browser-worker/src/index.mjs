@@ -153,8 +153,11 @@ function isAllowedLocalMyboxCodexStream(rawURL, session) {
     if (pages.length !== 1 || pages[0] !== page) return false
     const mainFrameURL = page.mainFrame().url()
     const project = localMyboxProject(mainFrameURL)
-    const query = Array.from(parsed.searchParams.entries())
-    if (!project || query.length !== 1 || query[0][0] !== 'project' || query[0][1] !== project) return false
+    const projects = parsed.searchParams.getAll('project')
+    const takeBack = parsed.searchParams.getAll('take_back')
+    if (!project || projects.length !== 1 || projects[0] !== project) return false
+    if (takeBack.length > 1 || (takeBack.length === 1 && takeBack[0] !== '1')) return false
+    if (parsed.searchParams.size !== 1 + takeBack.length) return false
     return new URL(mainFrameURL).searchParams.get('codex_thread') === match[1]
   } catch {
     return false

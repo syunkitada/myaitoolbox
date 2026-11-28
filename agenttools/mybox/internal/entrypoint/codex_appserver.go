@@ -43,6 +43,8 @@ const (
 
 var errCodexEmptyThreadExpired = errors.New("codex empty conversation is no longer available")
 var errCodexConversationNotInProject = errors.New("codex conversation not found in this project")
+var errCodexThreadHandedOff = errors.New("codex conversation was handed off to another Codex app")
+var errCodexThreadHandoffPending = errors.New("mybox has not released the Codex conversation yet")
 
 type codexAppServerManager struct {
 	mu              sync.Mutex
@@ -53,12 +55,15 @@ type codexAppServerManager struct {
 	threadSubs      map[codexThreadSubscriptionKey]*codexThreadSubscription
 	clientsMu       sync.Mutex
 	clients         map[codexThreadKey]map[*codexStreamClient]struct{}
+	handoffMu       sync.Mutex
+	handedOff       map[codexThreadKey]struct{}
 	pendingRequests map[string]codexPendingServerRequest
 	monitorSlots    chan struct{}
 }
 
 type codexThreadSubscription struct {
 	mu                sync.Mutex
+	reviewerMu        sync.RWMutex
 	clients           int
 	subscribed        bool
 	materialized      bool
@@ -71,6 +76,18 @@ type codexThreadSubscription struct {
 	monitoring        bool
 	collaborationMode json.RawMessage
 	approvalsReviewer string
+}
+
+func (s *codexThreadSubscription) setApprovalsReviewer(reviewer string) {
+	s.reviewerMu.Lock()
+	s.approvalsReviewer = reviewer
+	s.reviewerMu.Unlock()
+}
+
+func (s *codexThreadSubscription) getApprovalsReviewer() string {
+	s.reviewerMu.RLock()
+	defer s.reviewerMu.RUnlock()
+	return s.approvalsReviewer
 }
 
 type codexThreadSubscriptionKey struct {
@@ -154,6 +171,7 @@ func newCodexAppServerManager() *codexAppServerManager {
 	return &codexAppServerManager{
 		threadSubs:      make(map[codexThreadSubscriptionKey]*codexThreadSubscription),
 		clients:         make(map[codexThreadKey]map[*codexStreamClient]struct{}),
+		handedOff:       make(map[codexThreadKey]struct{}),
 		pendingRequests: make(map[string]codexPendingServerRequest),
 		monitorSlots:    make(chan struct{}, 32),
 	}
@@ -179,13 +197,37 @@ func (m *codexAppServerManager) threadSubscription(key codexThreadKey, p *codexA
 	return state
 }
 
-func (m *codexAppServerManager) attachThread(ctx context.Context, p *codexAppServerProcess, key codexThreadKey) (json.RawMessage, string, error) {
+func (m *codexAppServerManager) attachThread(ctx context.Context, p *codexAppServerProcess, key codexThreadKey, takeBack bool) (json.RawMessage, string, error) {
+	m.handoffMu.Lock()
 	state := m.threadSubscription(key, p)
 	state.mu.Lock()
+	_, handedOff := m.handedOff[key]
+	if handedOff && !takeBack {
+		handoffPending := state.unknown || state.subscribed
+		state.mu.Unlock()
+		m.handoffMu.Unlock()
+		if handoffPending {
+			return nil, "", errCodexThreadHandoffPending
+		}
+		return nil, "", errCodexThreadHandedOff
+	}
+	if takeBack && state.unknown && state.clients > 0 {
+		// An earlier unsubscribe may have taken effect despite returning an
+		// error. Keep the handoff marker until the existing clients detach or
+		// retry the handoff, so this connection is not reported ready against
+		// an uncertain app-server subscription.
+		state.mu.Unlock()
+		m.handoffMu.Unlock()
+		return nil, "", errCodexThreadHandoffPending
+	}
+	if takeBack {
+		delete(m.handedOff, key)
+	}
+	m.handoffMu.Unlock()
 	defer state.mu.Unlock()
 	if state.clients > 0 {
 		state.clients++
-		return append(json.RawMessage(nil), state.collaborationMode...), state.approvalsReviewer, nil
+		return append(json.RawMessage(nil), state.collaborationMode...), state.getApprovalsReviewer(), nil
 	}
 	if state.expired {
 		return nil, "", errCodexEmptyThreadExpired
@@ -224,12 +266,12 @@ func (m *codexAppServerManager) attachThread(ctx context.Context, p *codexAppSer
 		if json.Unmarshal(result, &resumed) == nil && len(resumed.CollaborationMode) > 0 && string(resumed.CollaborationMode) != "null" {
 			state.collaborationMode = append(json.RawMessage(nil), resumed.CollaborationMode...)
 		}
-		state.approvalsReviewer = resumed.ApprovalsReviewer
+		state.setApprovalsReviewer(resumed.ApprovalsReviewer)
 		state.subscribed = true
 		state.materialized = true
 	}
 	state.clients = 1
-	return append(json.RawMessage(nil), state.collaborationMode...), state.approvalsReviewer, nil
+	return append(json.RawMessage(nil), state.collaborationMode...), state.getApprovalsReviewer(), nil
 }
 
 func (m *codexAppServerManager) scheduleThreadMonitor(p *codexAppServerProcess, key codexThreadKey) {
@@ -238,8 +280,15 @@ func (m *codexAppServerManager) scheduleThreadMonitor(p *codexAppServerProcess, 
 	default:
 		return
 	}
+	m.handoffMu.Lock()
+	if _, handedOff := m.handedOff[key]; handedOff {
+		m.handoffMu.Unlock()
+		<-m.monitorSlots
+		return
+	}
 	state := m.threadSubscription(key, p)
 	state.mu.Lock()
+	m.handoffMu.Unlock()
 	if state.monitored || state.monitoring || state.expired {
 		state.mu.Unlock()
 		<-m.monitorSlots
@@ -263,8 +312,14 @@ func (m *codexAppServerManager) scheduleThreadMonitor(p *codexAppServerProcess, 
 }
 
 func (m *codexAppServerManager) monitorThread(ctx context.Context, p *codexAppServerProcess, key codexThreadKey) error {
+	m.handoffMu.Lock()
+	if _, handedOff := m.handedOff[key]; handedOff {
+		m.handoffMu.Unlock()
+		return nil
+	}
 	state := m.threadSubscription(key, p)
 	state.mu.Lock()
+	m.handoffMu.Unlock()
 	defer state.mu.Unlock()
 	if state.monitored || state.expired {
 		return nil
@@ -293,11 +348,60 @@ func (m *codexAppServerManager) monitorThread(ctx context.Context, p *codexAppSe
 		if json.Unmarshal(result, &resumed) == nil && len(resumed.CollaborationMode) > 0 && string(resumed.CollaborationMode) != "null" {
 			state.collaborationMode = append(json.RawMessage(nil), resumed.CollaborationMode...)
 		}
-		state.approvalsReviewer = resumed.ApprovalsReviewer
+		state.setApprovalsReviewer(resumed.ApprovalsReviewer)
 		state.subscribed = true
 		state.materialized = true
 	}
 	state.monitored = true
+	return nil
+}
+
+// handoffThread releases every mybox stream and app-server subscription for a
+// thread before closing the browser connections. The marker prevents active
+// session polling from immediately resuming the thread again.
+func (m *codexAppServerManager) handoffThread(p *codexAppServerProcess, key codexThreadKey) error {
+	m.handoffMu.Lock()
+	m.handedOff[key] = struct{}{}
+	state := m.threadSubscription(key, p)
+	state.mu.Lock()
+	m.handoffMu.Unlock()
+	if state.idleTimer != nil {
+		state.idleTimer.Stop()
+		state.idleTimer = nil
+	}
+	if state.retryTimer != nil {
+		state.retryTimer.Stop()
+		state.retryTimer = nil
+	}
+	if state.subscribed || state.unknown {
+		ctx, cancel := context.WithTimeout(context.Background(), codexAppServerRequestTimeout)
+		_, err := p.request(ctx, "thread/unsubscribe", map[string]string{"threadId": key.thread})
+		cancel()
+		if err != nil {
+			state.unknown = true
+			state.monitored = false
+			m.scheduleSubscriptionRetryLocked(p, key, state)
+			state.mu.Unlock()
+			return fmt.Errorf("release Codex conversation for handoff: %w", err)
+		}
+	}
+	state.clients = 0
+	state.monitored = false
+	state.subscribed = false
+	state.unknown = false
+
+	m.clientsMu.Lock()
+	clients := make([]*codexStreamClient, 0, len(m.clients[key]))
+	for client := range m.clients[key] {
+		if client.process == p {
+			clients = append(clients, client)
+		}
+	}
+	m.clientsMu.Unlock()
+	for _, client := range clients {
+		client.closeForExternalHandoff()
+	}
+	state.mu.Unlock()
 	return nil
 }
 
@@ -397,7 +501,7 @@ func (m *codexAppServerManager) retainStartedThread(p *codexAppServerProcess, ke
 	state.expired = false
 	state.startedThread = &thread
 	state.collaborationMode = append(json.RawMessage(nil), collaborationMode...)
-	state.approvalsReviewer = approvalsReviewer
+	state.setApprovalsReviewer(approvalsReviewer)
 	m.scheduleUnmaterializedThreadExpiryLocked(p, key, state)
 }
 
@@ -475,7 +579,7 @@ func (m *codexAppServerManager) updateApprovalsReviewer(p *codexAppServerProcess
 		return
 	}
 	state.mu.Lock()
-	state.approvalsReviewer = reviewer
+	state.setApprovalsReviewer(reviewer)
 	state.mu.Unlock()
 }
 
@@ -1022,6 +1126,8 @@ func (m *codexAppServerManager) Close() {
 
 func (m *codexAppServerManager) subscribe(key codexThreadKey, p *codexAppServerProcess, conn *websocket.Conn) *codexStreamClient {
 	client := &codexStreamClient{key: key, process: p, conn: conn, send: make(chan []byte, 256), done: make(chan struct{}), manager: m}
+	state := m.threadSubscription(key, p)
+	state.mu.Lock()
 	m.clientsMu.Lock()
 	group := m.clients[key]
 	if group == nil {
@@ -1036,6 +1142,7 @@ func (m *codexAppServerManager) subscribe(key codexThreadKey, p *codexAppServerP
 		}
 	}
 	m.clientsMu.Unlock()
+	state.mu.Unlock()
 	for _, req := range pending {
 		client.push(map[string]any{"type": "server_request", "request_id": normalizeCodexRequestID(req.id), "method": req.method, "params": req.params})
 	}
@@ -1069,6 +1176,21 @@ func (c *codexStreamClient) push(value any) bool {
 
 func (c *codexStreamClient) close() {
 	c.closeOnce.Do(func() {
+		close(c.done)
+		c.manager.unsubscribe(c)
+		if c.conn != nil {
+			_ = c.conn.Close()
+		}
+	})
+}
+
+func (c *codexStreamClient) closeForExternalHandoff() {
+	c.closeOnce.Do(func() {
+		if c.conn != nil {
+			deadline := time.Now().Add(time.Second)
+			payload := websocket.FormatCloseMessage(4001, "external_handoff")
+			_ = c.conn.WriteControl(websocket.CloseMessage, payload, deadline)
+		}
 		close(c.done)
 		c.manager.unsubscribe(c)
 		if c.conn != nil {
@@ -1143,9 +1265,7 @@ func (m *codexAppServerManager) updateApprovalsReviewerForThread(threadID, revie
 	}
 	m.threadSubMu.Unlock()
 	for _, state := range states {
-		state.mu.Lock()
-		state.approvalsReviewer = reviewer
-		state.mu.Unlock()
+		state.setApprovalsReviewer(reviewer)
 	}
 }
 
@@ -1686,11 +1806,15 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 	resumeCtx, cancelResume := context.WithTimeout(c.Request().Context(), codexAppServerRequestTimeout)
 	var collaborationMode json.RawMessage
 	var approvalsReviewer string
-	collaborationMode, approvalsReviewer, err = s.codexAppServer.attachThread(resumeCtx, p, key)
+	collaborationMode, approvalsReviewer, err = s.codexAppServer.attachThread(resumeCtx, p, key, c.QueryParam("take_back") == "1")
 	cancelResume()
 	if err != nil {
 		message := map[string]string{"type": "error", "error": err.Error()}
-		if errors.Is(err, errCodexEmptyThreadExpired) || isCodexThreadNotResumable(err) {
+		if errors.Is(err, errCodexThreadHandedOff) {
+			message = map[string]string{"type": "delegated"}
+		} else if errors.Is(err, errCodexThreadHandoffPending) {
+			message = map[string]string{"type": "handoff_pending", "error": err.Error()}
+		} else if errors.Is(err, errCodexEmptyThreadExpired) || isCodexThreadNotResumable(err) {
 			message = map[string]string{"type": "empty_thread_unavailable"}
 		} else if isCodexActiveWriterConflict(err) {
 			message = map[string]string{"type": "writer_conflict"}
@@ -1710,6 +1834,13 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 		if err := json.Unmarshal(data, &request); err != nil {
 			client.push(map[string]string{"type": "error", "error": "Invalid Codex control message"})
 			continue
+		}
+		if request.Type == "handoff" {
+			if err := s.codexAppServer.handoffThread(p, key); err != nil {
+				client.push(map[string]any{"type": "error", "error": err.Error(), "request_id": request.RequestID})
+				continue
+			}
+			return nil
 		}
 		result, err := s.handleCodexClientMessageWithResult(c.Request().Context(), p, key, app.Project.Path, request)
 		if err != nil {

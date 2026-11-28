@@ -331,6 +331,241 @@ func TestCodexThreadStreamUnsubscribesAfterLastClientDisconnects(t *testing.T) {
 	t.Fatal("app-server did not receive thread/unsubscribe after the client disconnected")
 }
 
+func TestCodexThreadStreamHandsOffAllClientsToAnotherCodex(t *testing.T) {
+	server, app := newTestServer(t)
+	unsubscribeFile := filepath.Join(t.TempDir(), "unsubscribed.json")
+	installConnectedFakeCodexAppServer(t, server, app.Project.Path, unsubscribeFile)
+	defer server.Shutdown()
+
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/api/codex/threads/thread-1/stream"
+	firstConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = firstConn.Close() }()
+	readReady := func(conn *websocket.Conn) {
+		t.Helper()
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(message, &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type != "ready" {
+			t.Fatalf("stream event type = %q, want ready; message: %s", event.Type, message)
+		}
+	}
+	readReady(firstConn)
+
+	secondConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = secondConn.Close() }()
+	readReady(secondConn)
+	if err := firstConn.WriteJSON(codexClientMessage{Type: "handoff", RequestID: "handoff-1"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, conn := range []*websocket.Conn{firstConn, secondConn} {
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := conn.ReadMessage()
+		closeErr, ok := err.(*websocket.CloseError)
+		if !ok || closeErr.Code != 4001 || closeErr.Text != "external_handoff" {
+			t.Fatalf("stream close = %v, want close code 4001 with external_handoff reason", err)
+		}
+	}
+
+	data, err := os.ReadFile(unsubscribeFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"method":"thread/unsubscribe"`) || !strings.Contains(string(data), `"threadId":"thread-1"`) {
+		t.Fatalf("unexpected unsubscribe request: %s", data)
+	}
+	key := codexThreadKey{project: app.Project.Name, thread: "thread-1"}
+	server.codexAppServer.handoffMu.Lock()
+	_, handedOff := server.codexAppServer.handedOff[key]
+	server.codexAppServer.handoffMu.Unlock()
+	if !handedOff {
+		t.Fatal("thread was not marked as handed off")
+	}
+	p, err := server.codexAppServer.ensure(context.Background(), app.Project.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.codexAppServer.scheduleThreadMonitor(p, key)
+	state := server.codexAppServer.threadSubscription(key, p)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.clients != 0 || state.monitored || state.subscribed {
+		t.Fatalf("handoff left a mybox subscription active: clients=%d monitored=%v subscribed=%v", state.clients, state.monitored, state.subscribed)
+	}
+}
+
+func TestCodexThreadTakeBackDuringHandoffStartsAfterOldStreamsClose(t *testing.T) {
+	server, app := newTestServer(t)
+	unsubscribeFile := filepath.Join(t.TempDir(), "unsubscribed.json")
+	waitFile := filepath.Join(t.TempDir(), "unsubscribe-waiting")
+	releaseFile := filepath.Join(t.TempDir(), "release-unsubscribe")
+	installConnectedFakeCodexAppServer(t, server, app.Project.Path, unsubscribeFile)
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_WAIT_FILE", waitFile)
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_RELEASE_FILE", releaseFile)
+	defer server.Shutdown()
+
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/api/codex/threads/thread-1/stream"
+	firstConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = firstConn.Close() }()
+	readEventType := func(conn *websocket.Conn) (string, []byte) {
+		t.Helper()
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(message, &event); err != nil {
+			t.Fatal(err)
+		}
+		return event.Type, message
+	}
+	if eventType, message := readEventType(firstConn); eventType != "ready" {
+		t.Fatalf("initial stream event type = %q, want ready; message: %s", eventType, message)
+	}
+	if err := firstConn.WriteJSON(codexClientMessage{Type: "handoff", RequestID: "handoff-race"}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.WriteFile(releaseFile, []byte("release"), 0o600) }()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(waitFile); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := os.Stat(waitFile); err != nil {
+		t.Fatalf("app-server did not pause the handoff unsubscribe: %v", err)
+	}
+
+	takeBackConn, _, err := websocket.DefaultDialer.Dial(wsURL+"?take_back=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = takeBackConn.Close() }()
+	// Give the handler time to reach stream registration while the app-server
+	// unsubscribe is deliberately paused.
+	time.Sleep(100 * time.Millisecond)
+	key := codexThreadKey{project: app.Project.Name, thread: "thread-1"}
+	server.codexAppServer.clientsMu.Lock()
+	registeredClients := len(server.codexAppServer.clients[key])
+	server.codexAppServer.clientsMu.Unlock()
+	if registeredClients != 1 {
+		t.Fatalf("take-back stream registered during handoff: client count = %d, want only the original stream", registeredClients)
+	}
+	if err := os.WriteFile(releaseFile, []byte("release"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if eventType, message := readEventType(takeBackConn); eventType != "ready" {
+		t.Fatalf("take-back stream event type = %q, want ready after handoff closes old streams; message: %s", eventType, message)
+	}
+	if err := firstConn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = firstConn.ReadMessage()
+	closeErr, ok := err.(*websocket.CloseError)
+	if !ok || closeErr.Code != 4001 || closeErr.Text != "external_handoff" {
+		t.Fatalf("old stream close = %v, want close code 4001 with external_handoff reason", err)
+	}
+}
+
+func TestCodexThreadStreamDoesNotReportDelegatedWhenUnsubscribeFails(t *testing.T) {
+	server, app := newTestServer(t)
+	unsubscribeFile := filepath.Join(t.TempDir(), "unsubscribed.json")
+	installConnectedFakeCodexAppServer(t, server, app.Project.Path, unsubscribeFile)
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_FAIL", "1")
+	defer server.Shutdown()
+
+	httpServer := httptest.NewServer(server.Handler())
+	defer httpServer.Close()
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/api/codex/threads/thread-1/stream"
+	firstConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = firstConn.Close() }()
+	readEventType := func(conn *websocket.Conn) (string, []byte) {
+		t.Helper()
+		if err := conn.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, message, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var event struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(message, &event); err != nil {
+			t.Fatal(err)
+		}
+		return event.Type, message
+	}
+	if eventType, message := readEventType(firstConn); eventType != "ready" {
+		t.Fatalf("first stream event type = %q, want ready; message: %s", eventType, message)
+	}
+	if err := firstConn.WriteJSON(codexClientMessage{Type: "handoff", RequestID: "handoff-failed"}); err != nil {
+		t.Fatal(err)
+	}
+	if eventType, message := readEventType(firstConn); eventType != "error" {
+		t.Fatalf("handoff failure event type = %q, want error; message: %s", eventType, message)
+	}
+
+	secondConn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = secondConn.Close() }()
+	if eventType, message := readEventType(secondConn); eventType != "handoff_pending" {
+		t.Fatalf("new stream event type = %q, want handoff_pending; message: %s", eventType, message)
+	}
+
+	takeBackConn, _, err := websocket.DefaultDialer.Dial(wsURL+"?take_back=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = takeBackConn.Close() }()
+	if eventType, message := readEventType(takeBackConn); eventType != "handoff_pending" {
+		t.Fatalf("take-back event type = %q, want handoff_pending until the uncertain subscription is resolved; message: %s", eventType, message)
+	}
+	key := codexThreadKey{project: app.Project.Name, thread: "thread-1"}
+	server.codexAppServer.handoffMu.Lock()
+	_, handedOff := server.codexAppServer.handedOff[key]
+	server.codexAppServer.handoffMu.Unlock()
+	if !handedOff {
+		t.Fatal("failed take-back cleared the handoff marker before the subscription was resolved")
+	}
+}
+
 func TestCreateCodexThreadUsesGuardianReviewerAndKeepsInitialSubscription(t *testing.T) {
 	server, app := newTestServer(t)
 	unsubscribeFile := filepath.Join(t.TempDir(), "unsubscribed.json")
@@ -669,15 +904,42 @@ func TestHandleCodexClientMessageSetsGuardianApprovalReviewer(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("approval reviewer update failed: %v", err)
 	}
-	if manager.threadSubs[codexThreadSubscriptionKey{thread: key, process: process}].approvalsReviewer != "guardian_subagent" {
+	if manager.threadSubs[codexThreadSubscriptionKey{thread: key, process: process}].getApprovalsReviewer() != "guardian_subagent" {
 		t.Fatal("thread subscription did not retain the selected approval reviewer")
 	}
 	manager.handleNotification(codexRPCMessage{
 		Method: "thread/settings/updated",
 		Params: json.RawMessage(`{"threadId":"thread-1","threadSettings":{"approvalsReviewer":"auto_review"}}`),
 	})
-	if manager.threadSubs[codexThreadSubscriptionKey{thread: key, process: process}].approvalsReviewer != "auto_review" {
+	if manager.threadSubs[codexThreadSubscriptionKey{thread: key, process: process}].getApprovalsReviewer() != "auto_review" {
 		t.Fatal("thread settings notification did not refresh the approval reviewer")
+	}
+}
+
+func TestCodexThreadSettingsNotificationDoesNotWaitForSubscriptionLock(t *testing.T) {
+	manager := newCodexAppServerManager()
+	process := &codexAppServerProcess{done: make(chan struct{})}
+	key := codexThreadKey{project: "demo", thread: "thread-1"}
+	state := manager.threadSubscription(key, process)
+	state.mu.Lock()
+	completed := make(chan struct{})
+	go func() {
+		manager.handleNotification(codexRPCMessage{
+			Method: "thread/settings/updated",
+			Params: json.RawMessage(`{"threadId":"thread-1","threadSettings":{"approvalsReviewer":"auto_review"}}`),
+		})
+		close(completed)
+	}()
+	select {
+	case <-completed:
+		state.mu.Unlock()
+	case <-time.After(100 * time.Millisecond):
+		state.mu.Unlock()
+		<-completed
+		t.Fatal("thread settings notification blocked on the subscription state lock")
+	}
+	if reviewer := state.getApprovalsReviewer(); reviewer != "auto_review" {
+		t.Fatalf("approval reviewer = %q, want auto_review", reviewer)
 	}
 }
 
@@ -716,7 +978,21 @@ while IFS= read -r line; do
       ;;
     *'"method":"thread/unsubscribe"'*)
       printf '%s\n' "$line" > "$MYBOX_TEST_UNSUBSCRIBE_FILE"
-      printf '{"id":%s,"result":{"status":"unsubscribed"}}\n' "$request_id"
+      if [ -n "$MYBOX_TEST_UNSUBSCRIBE_WAIT_FILE" ]; then
+        : > "$MYBOX_TEST_UNSUBSCRIBE_WAIT_FILE"
+        (
+          while [ ! -e "$MYBOX_TEST_UNSUBSCRIBE_RELEASE_FILE" ]; do sleep 0.01; done
+          if [ "$MYBOX_TEST_UNSUBSCRIBE_FAIL" = "1" ]; then
+            printf '{"id":%s,"error":{"code":-32000,"message":"unsubscribe failed"}}\n' "$request_id"
+          else
+            printf '{"id":%s,"result":{"status":"unsubscribed"}}\n' "$request_id"
+          fi
+        ) &
+      elif [ "$MYBOX_TEST_UNSUBSCRIBE_FAIL" = "1" ]; then
+        printf '{"id":%s,"error":{"code":-32000,"message":"unsubscribe failed"}}\n' "$request_id"
+      else
+        printf '{"id":%s,"result":{"status":"unsubscribed"}}\n' "$request_id"
+      fi
       ;;
   esac
 done
@@ -728,6 +1004,9 @@ done
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MYBOX_TEST_PROJECT", projectDir)
 	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_FILE", unsubscribeFile)
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_FAIL", "")
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_WAIT_FILE", "")
+	t.Setenv("MYBOX_TEST_UNSUBSCRIBE_RELEASE_FILE", "")
 }
 
 func installUnmaterializedFakeCodexAppServer(t *testing.T, server *Server, projectDir string) {

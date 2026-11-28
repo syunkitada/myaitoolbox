@@ -1179,6 +1179,8 @@ paths:
     get:
       operationId: streamCodexThread
       summary: Stream Codex thread events and accept conversation controls over WebSocket
+      description: |
+        WebSocket clients may send `{"type":"handoff"}` to release mybox's app-server subscription and close all mybox streams for this conversation. A successful release closes existing streams with code 4001 and reason `external_handoff`; later streams receive a `delegated` event. If release fails, the requesting stream receives an `error` event and remains connected, while new streams receive `handoff_pending` until release succeeds. Set `take_back=1` to explicitly resume a handed-off conversation in mybox.
       parameters:
         - name: id
           in: path
@@ -1191,6 +1193,13 @@ paths:
           description: Project selected for this WebSocket connection
           schema:
             type: string
+        - name: take_back
+          in: query
+          required: false
+          description: Set to 1 to reclaim and resume a conversation previously handed off from mybox
+          schema:
+            type: string
+            enum: ["1"]
       responses:
         "101":
           description: WebSocket upgraded

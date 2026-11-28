@@ -38,14 +38,16 @@ async function selectThread(threadId = 'thread-1') {
 class MockWebSocket {
   static OPEN = 1
   static latest: MockWebSocket | undefined
+  url: string
   readyState = 0
   onopen: (() => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((event?: CloseEvent) => void) | null = null
   onerror: (() => void) | null = null
   onmessage: ((event: MessageEvent) => void) | null = null
   sent: string[] = []
 
-  constructor() {
+  constructor(url: string) {
+    this.url = url
     MockWebSocket.latest = this
     queueMicrotask(() => {
       this.readyState = MockWebSocket.OPEN
@@ -57,9 +59,9 @@ class MockWebSocket {
     this.sent.push(value)
   }
 
-  close() {
+  close(code = 1000, reason = '') {
     this.readyState = 3
-    this.onclose?.()
+    this.onclose?.({ code, reason } as CloseEvent)
   }
 
   fail() {
@@ -122,6 +124,42 @@ describe('CodexChat', () => {
     })
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Codexとの接続が(失敗しました|切れました)/)
+  })
+
+  it('releases the thread for another Codex app and only reconnects on request', async () => {
+    renderCodexChat()
+    await selectThread()
+    expect(await screen.findByText('接続中…')).toBeInTheDocument()
+
+    const firstSocket = MockWebSocket.latest
+    await act(async () => firstSocket?.emit({ type: 'ready' }))
+    fireEvent.click(screen.getByRole('button', { name: '別のCodexへ委譲' }))
+    await waitFor(() => expect(firstSocket?.sent.some((message) => JSON.parse(message).type === 'handoff')).toBe(true))
+    expect(await screen.findByText('mybox接続を解除中…')).toBeInTheDocument()
+
+    await act(async () => firstSocket?.close(4001, 'external_handoff'))
+    expect(await screen.findByRole('status')).toHaveTextContent('この会話を別のCodexアプリから開けます')
+    const reconnectButton = screen.getByRole('button', { name: 'myboxで再接続' })
+    fireEvent.click(reconnectButton)
+
+    await waitFor(() => expect(MockWebSocket.latest).not.toBe(firstSocket))
+    expect(new URL(MockWebSocket.latest?.url ?? '').searchParams.get('take_back')).toBe('1')
+    await act(async () => MockWebSocket.latest?.emit({ type: 'ready' }))
+    expect(await screen.findByText(/接続中 ·/)).toBeInTheDocument()
+    expect(localStorage.getItem('mybox.codex.delegated-session.v1:demo:thread-1')).toBeNull()
+  })
+
+  it('explains that a handoff is still pending without marking the conversation delegated', async () => {
+    renderCodexChat()
+    await selectThread()
+    const socket = MockWebSocket.latest
+    await act(async () => socket?.emit({ type: 'handoff_pending', error: 'mybox has not released the Codex conversation yet' }))
+    await act(async () => socket?.close())
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('mybox has not released the Codex conversation yet')
+    expect(screen.getByRole('button', { name: 'Codexに再接続' })).toBeInTheDocument()
+    expect(screen.queryByText('この会話を別のCodexアプリから開けます')).not.toBeInTheDocument()
+    expect(localStorage.getItem('mybox.codex.delegated-session.v1:demo:thread-1')).toBeNull()
   })
 
   it('notifies once for completed and interrupted turns when notifications are enabled and the tab is hidden', async () => {

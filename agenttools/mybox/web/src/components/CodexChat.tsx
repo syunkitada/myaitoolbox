@@ -42,6 +42,7 @@ const CODEX_COMMANDS = [
 
 const CODEX_RECENT_COMMAND_LIMIT = 5
 const CODEX_NOTIFICATIONS_STORAGE_KEY = 'mybox.codex.notifications.enabled.v1'
+const CODEX_DELEGATED_SESSION_STORAGE_PREFIX = 'mybox.codex.delegated-session.v1:'
 const CODEX_RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000]
 const CODEX_MAX_WS_CLIENT_MESSAGE_BYTES = 10 * 1024 * 1024
 const CODEX_PLAN_HANDOFF_TOO_LARGE_ERROR = '計画がWebSocketの送信上限（10 MiB）を超えています。新しい会話へ引き継げないため、元の会話で実装してください。'
@@ -110,6 +111,28 @@ function writeCodexNotificationsEnabled(enabled: boolean): void {
     window.localStorage.setItem(CODEX_NOTIFICATIONS_STORAGE_KEY, String(enabled))
   } catch {
     // Keep the setting for the current render when browser storage is unavailable.
+  }
+}
+
+function codexDelegatedSessionStorageKey(project: string, threadId: string): string {
+  return `${CODEX_DELEGATED_SESSION_STORAGE_PREFIX}${encodeURIComponent(project)}:${encodeURIComponent(threadId)}`
+}
+
+function isCodexSessionDelegated(project: string, threadId: string): boolean {
+  try {
+    return window.localStorage.getItem(codexDelegatedSessionStorageKey(project, threadId)) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function setCodexSessionDelegated(project: string, threadId: string, delegated: boolean): void {
+  try {
+    const key = codexDelegatedSessionStorageKey(project, threadId)
+    if (delegated) window.localStorage.setItem(key, 'true')
+    else window.localStorage.removeItem(key)
+  } catch {
+    // The current UI still reflects the handoff when browser storage is unavailable.
   }
 }
 
@@ -773,6 +796,8 @@ export function CodexChat({
   const [initialPromptRetryThreadId, setInitialPromptRetryThreadId] = useState<string | null>(null)
   const [controlBusy, setControlBusy] = useState(false)
   const [connected, setConnected] = useState(false)
+  const [delegated, setDelegated] = useState(false)
+  const [handoffPending, setHandoffPending] = useState(false)
   const [codexNotificationsEnabled, setCodexNotificationsEnabled] = useState(readCodexNotificationsEnabled)
   const [writerConflict, setWriterConflict] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -788,6 +813,7 @@ export function CodexChat({
   const handledRequestedThreadRef = useRef<string | null>(null)
   const lastRequestedThreadRef = useRef<string | null>(null)
   const controlRequestSequenceRef = useRef(0)
+  const handoffRequestRef = useRef<string | null>(null)
   const activeThreadIdRef = useRef<string | null>(null)
   const threadHasTurnsRef = useRef(false)
   const turnsRef = useRef<CodexTurn[]>([])
@@ -1008,15 +1034,19 @@ export function CodexChat({
     }
   }, [turns, pendingRequests.length])
 
-  const openThread = useCallback(async (thread: CodexThread, automaticReconnect = false) => {
+  const openThread = useCallback(async (thread: CodexThread, automaticReconnect = false, takeBack = false) => {
     if (reconnectTimerRef.current !== null) {
       window.clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = null
     }
+    if (takeBack) setCodexSessionDelegated(project, thread.thread_id, false)
     if (!automaticReconnect) {
       reconnectAttemptRef.current = 0
       setReconnectAttempt(0)
       setConversationUnavailable(false)
+      setDelegated(false)
+      setHandoffPending(false)
+      handoffRequestRef.current = null
     }
     const openSequence = ++openSequenceRef.current
     handledRequestedThreadRef.current = thread.thread_id
@@ -1050,6 +1080,12 @@ export function CodexChat({
     if (!automaticReconnect) setError(null)
     if (!automaticReconnect) threadHasTurnsRef.current = false
     const scheduleReconnect = () => {
+      if (isCodexSessionDelegated(project, thread.thread_id)) {
+        setDelegated(true)
+        setHandoffPending(false)
+        setSocketConnecting(false)
+        return
+      }
       if (reconnectAttemptRef.current >= CODEX_RECONNECT_DELAYS_MS.length) {
         setError('Codexとの接続を自動で復旧できませんでした。接続先を確認して手動で再接続してください。')
         setSocketConnecting(false)
@@ -1104,21 +1140,35 @@ export function CodexChat({
     }
     if (openSequenceRef.current !== openSequence) return
     setHistoryLoading(false)
+    if (!takeBack && isCodexSessionDelegated(project, thread.thread_id)) {
+      setDelegated(true)
+      setSocketConnecting(false)
+      return
+    }
     setSocketConnecting(true)
-    const socket = new WebSocket(codexThreadWsUrl(thread.thread_id, project))
+    const socket = new WebSocket(codexThreadWsUrl(thread.thread_id, project, takeBack))
     socketRef.current = socket
     let connectionReady = false
     let connectionRejected = false
     socket.onopen = () => {
       if (openSequenceRef.current === openSequence) setSocketConnecting(true)
     }
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (openSequenceRef.current !== openSequence) return
       const pendingInitialPrompt = pendingInitialPromptRef.current
       if (pendingInitialPrompt?.threadId === thread.thread_id) pendingInitialPrompt.inFlight = false
       setConnected(false)
       setSocketConnecting(false)
       setControlBusy(false)
+      if (event?.code === 4001 && event.reason === 'external_handoff') {
+        connectionRejected = true
+        setCodexSessionDelegated(project, thread.thread_id, true)
+        setDelegated(true)
+        setHandoffPending(false)
+        handoffRequestRef.current = null
+        setError(null)
+        return
+      }
       if (!connectionRejected) {
         scheduleReconnect()
       }
@@ -1140,7 +1190,20 @@ export function CodexChat({
       } catch {
         return
       }
-      if (message.type === 'writer_conflict') {
+      if (message.type === 'delegated') {
+        connectionRejected = true
+        setCodexSessionDelegated(project, thread.thread_id, true)
+        setDelegated(true)
+        setHandoffPending(false)
+        handoffRequestRef.current = null
+        setConnected(false)
+        setSocketConnecting(false)
+      } else if (message.type === 'handoff_pending') {
+        connectionRejected = true
+        setConnected(false)
+        setSocketConnecting(false)
+        setError(string(message.error) || 'myboxからの接続解除が完了していません。元のタブで解除を再試行してください。')
+      } else if (message.type === 'writer_conflict') {
         connectionRejected = true
         setWriterConflict(true)
         setConnected(false)
@@ -1159,6 +1222,10 @@ export function CodexChat({
         const requestId = string(message.request_id)
         const messageError = string(message.error) || 'Codexとの接続でエラーが発生しました。'
         setError(messageError)
+        if (requestId && handoffRequestRef.current === requestId) {
+          handoffRequestRef.current = null
+          setHandoffPending(false)
+        }
         if (requestId && planImplementationPendingRef.current === requestId) planImplementationPendingRef.current = null
         if (!requestId && planImplementationPendingRef.current === 'prompt') {
           planImplementationPendingRef.current = null
@@ -1185,6 +1252,10 @@ export function CodexChat({
         setWriterConflict(false)
         setError(null)
         setConnected(true)
+        setCodexSessionDelegated(project, thread.thread_id, false)
+        setDelegated(false)
+        setHandoffPending(false)
+        handoffRequestRef.current = null
         const mode = string(record(message.collaboration_mode).mode)
         const nextMode = mode || 'default'
         collaborationModeRef.current = nextMode
@@ -1496,6 +1567,15 @@ export function CodexChat({
     setCodexNotificationsEnabled(enabled)
     writeCodexNotificationsEnabled(enabled)
   }, [codexNotificationsEnabled])
+
+  const handoffToAnotherCodex = useCallback(() => {
+    const socket = socketRef.current
+    if (!selectedThread || !socket || socket.readyState !== WebSocket.OPEN || handoffPending) return
+    const requestId = `handoff-${Date.now()}-${++controlRequestSequenceRef.current}`
+    handoffRequestRef.current = requestId
+    setHandoffPending(true)
+    socket.send(JSON.stringify({ type: 'handoff', request_id: requestId }))
+  }, [handoffPending, selectedThread])
 
   const implementPlan = useCallback((turnId: string) => {
     const latestTurn = turnsRef.current[turnsRef.current.length - 1]
@@ -2005,7 +2085,15 @@ export function CodexChat({
         </Button>
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs font-semibold" title={selectedThread.title}>{selectedThread.title || 'New Codex conversation'}</div>
-          <div className={cn('text-[10px]', connected ? 'text-green-700 dark:text-green-400' : writerConflict ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{connected ? `接続中${collaborationMode === 'plan' ? ' · Plan mode' : collaborationMode === 'default' ? ' · Default mode' : ''}` : writerConflict ? '他のCodexが操作中 · 読み取り専用' : historyLoading ? '履歴を読み込み中…' : socketConnecting && reconnectAttempt > 0 ? `自動再接続中… (${reconnectAttempt}/${CODEX_RECONNECT_DELAYS_MS.length})` : socketConnecting ? '接続中…' : '切断中'}</div>
+          <div className={cn('text-[10px]', connected ? 'text-green-700 dark:text-green-400' : writerConflict ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>
+            {handoffPending ? 'mybox接続を解除中…'
+              : connected ? `接続中${collaborationMode === 'plan' ? ' · Plan mode' : collaborationMode === 'default' ? ' · Default mode' : ''}`
+                : delegated ? 'mybox切断済み · 他のCodexへ委譲可能'
+                  : writerConflict ? '他のCodexが操作中 · 読み取り専用'
+                    : historyLoading ? '履歴を読み込み中…'
+                      : socketConnecting && reconnectAttempt > 0 ? `自動再接続中… (${reconnectAttempt}/${CODEX_RECONNECT_DELAYS_MS.length})`
+                        : socketConnecting ? '接続中…' : '切断中'}
+          </div>
         </div>
         <Button
           size="icon-xs"
@@ -2022,14 +2110,30 @@ export function CodexChat({
         >
           {codexNotificationsEnabled ? <Bell /> : <BellOff />}
         </Button>
+        {connected && <Button
+          size="icon-xs"
+          variant="ghost"
+          className="shrink-0 cursor-pointer"
+          onClick={handoffToAnotherCodex}
+          disabled={handoffPending}
+          aria-label="別のCodexへ委譲"
+          title="myboxの接続を解放します。進行中のターンは中断しません。"
+        >
+          {handoffPending ? <Loader2 className="animate-spin" /> : <X />}
+        </Button>}
         <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => void renameSelectedThread()} disabled={renamingThread} aria-label="会話名を変更" title="会話名を変更">
           {renamingThread ? <Loader2 className="animate-spin" /> : <Pencil />}
         </Button>
         {turns.length > 0 && <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer text-muted-foreground hover:text-destructive" onClick={() => void deleteThread(selectedThread)} disabled={deletingThreadId !== null} aria-label="Codex会話を削除" title="Codex会話を完全に削除">
           {deletingThreadId === selectedThread.thread_id ? <Loader2 className="animate-spin" /> : <Trash2 />}
         </Button>}
-        {!connected && !historyLoading && <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => void openThread(selectedThread)} aria-label={writerConflict ? 'Codexに再接続（元のCodex終了後）' : 'Codexに再接続'}><RefreshCw /></Button>}
+        {!connected && !historyLoading && !handoffPending && <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => void openThread(selectedThread, false, true)} aria-label={writerConflict ? 'Codexに再接続（他のCodex終了後）' : delegated ? 'myboxで再接続' : 'Codexに再接続'} title={delegated ? 'myboxでこの会話を再開' : 'Codexに再接続'}><RefreshCw /></Button>}
       </div>
+      {delegated && !writerConflict && (
+        <div role="status" className="mx-2 mt-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+          myboxの接続を解除しました。この会話を別のCodexアプリから開けます。進行中のターンは中断していません。
+        </div>
+      )}
       {writerConflict && (
         <div role="status" className="mx-2 mt-2 flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100">
           <p className="min-w-0 flex-1">別のCodexが操作中です。会話履歴は読み取り専用です。元のCodexを終了した後に再接続すると、myboxから操作できます。</p>
