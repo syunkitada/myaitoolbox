@@ -2411,7 +2411,6 @@ export function CodexChat({
           </div>
         </div>
         {attachmentWarning && <p role="alert" className="mt-1 px-1 text-xs text-destructive">{attachmentWarning}</p>}
-        <div className="mt-1 px-1 text-[10px] text-muted-foreground">Ctrl+Enterで送信 · Enterで改行 · 入力欄の先頭で↑、履歴表示中に↑↓で同じ会話の送信済みプロンプトを移動{active ? ' · 送信内容は実行中のCodexへ追加されます（Steer）' : ''}</div>
       </div>
       <Sheet open={commandPaletteOpen} onOpenChange={(open) => { setCommandPaletteOpen(open); if (!open) setGoalEditorOpen(false) }}>
         <SheetContent side="bottom" className="max-h-[80vh] gap-0 overflow-y-auto p-0" data-testid="codex-command-palette">
