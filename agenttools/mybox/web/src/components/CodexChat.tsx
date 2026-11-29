@@ -2066,7 +2066,6 @@ export function CodexChat({
         <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
           <div className="min-w-0 flex-1">
             <div className="text-xs font-semibold">Codex の会話</div>
-            <div className="truncate text-[10px] text-muted-foreground">このプロジェクトのCodex CLI / IDE会話を表示</div>
           </div>
           <Button
             size="icon-xs"
@@ -2325,7 +2324,7 @@ export function CodexChat({
           {pendingRequests.map((request) => <ApprovalRequestView key={request.request_id} request={request} busy={busyRequests.has(request.request_id)} onRespond={respond} />)}
         </div>
       </div>
-      <div className="shrink-0 border-t p-2">
+      <div className="shrink-0 border-t px-2 py-1.5">
         <div className="mb-1.5 flex min-w-0 items-center gap-1.5 overflow-x-auto" data-testid="codex-command-strip">
           <label htmlFor="codex-mode-selector" className="sr-only">Codexモード</label>
           <select
@@ -2366,7 +2365,7 @@ export function CodexChat({
             <span className="min-w-0 flex-1 truncate text-[10px] text-muted-foreground">使ったコマンドがここに表示されます</span>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-background p-1.5 focus-within:ring-2 focus-within:ring-ring/30">
+        <div className="flex min-w-0 flex-col gap-2 rounded-xl border bg-background p-1 focus-within:ring-2 focus-within:ring-ring/30">
           {imageAttachments.length > 0 && <div className="flex flex-wrap gap-2">{imageAttachments.map((image) => <div key={image.id} className="relative"><img src={image.data} alt={image.name} className="h-16 w-16 rounded border object-cover" /><button type="button" aria-label="画像を削除" onClick={() => setImageAttachments((items) => items.filter((item) => item.id !== image.id))} className="absolute -right-1 -top-1 rounded-full bg-background px-1">×</button></div>)}</div>}
           {skillQuery && skillSuggestions.length > 0 && <div role="listbox" aria-label="Agent Skill候補" className="max-h-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md">{skillSuggestions.map((skill, index) => <button key={`${skill.scope}:${skill.path}`} type="button" role="option" aria-selected={index === selectedSkillIndex} className={cn('flex w-full flex-col items-start rounded px-2 py-1.5 text-left text-xs', index === selectedSkillIndex ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/60')} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setSelectedSkillIndex(index)} onClick={() => selectSkillSuggestion(skill)}><span className="font-medium">${skill.name}</span><span className="line-clamp-2 text-muted-foreground">{skill.description}</span></button>)}</div>}
           <div className="flex min-w-0 items-stretch gap-2">
@@ -2390,7 +2389,7 @@ export function CodexChat({
             }}
             onKeyDown={onComposerKeyDown}
             placeholder={active ? 'Codexに追加の指示を送信…' : 'Codexにメッセージ…'}
-            className="max-h-36 min-h-9 min-w-0 flex-1 resize-y bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground"
+            className="max-h-36 min-h-8 min-w-0 flex-1 resize-y bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
             aria-label="Codexへのメッセージ"
             disabled={!connected}
           />
