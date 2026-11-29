@@ -147,6 +147,30 @@ describe('AppSidebar agent navigation', () => {
     expect(await screen.findByRole('img', { name: 'Project AI status blocked' })).toBeInTheDocument()
   })
 
+  it('uses the live Codex panel status before the session list refreshes', async () => {
+    const idleHerdr = {
+      ...herdr,
+      workspaces: [{ ...herdr.workspaces[0], agent_status: 'idle' }],
+      agents: herdr.agents.map((agent) => ({ ...agent, status: 'idle' })),
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar
+            meta={meta}
+            project="demo"
+            herdr={idleHerdr}
+            gitStatus={{}}
+            codexSessionStatus={{ project: 'demo', status: 'working' }}
+          />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('img', { name: 'Project AI status working' })).toBeInTheDocument()
+  })
+
   it('does not let a slower file-agent lookup override a later agent click', async () => {
     let resolveList: ((entries: Array<{ path: string; name: string; kind: 'file' | 'dir' }>) => void) | undefined
     mocks.listFiles.mockImplementation(

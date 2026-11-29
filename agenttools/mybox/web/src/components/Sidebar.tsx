@@ -27,6 +27,7 @@ interface SidebarProps {
   project: string
   herdr: HerdrOverview | null
   gitStatus: Record<string, ProjectGitStatus>
+  codexSessionStatus?: { project: string; status: string } | null
   myboxFocusedPaneId?: string | null
   agentSidebarOpen?: boolean
   onOpenCodexSession?: (project: string, threadId: string) => void
@@ -472,7 +473,7 @@ function SidebarFocusDebug({
   )
 }
 
-export function AppSidebar({ meta, project, herdr, gitStatus, myboxFocusedPaneId = null, agentSidebarOpen = false, onOpenCodexSession, onCodexAttentionStatusChange }: SidebarProps) {
+export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus = null, myboxFocusedPaneId = null, agentSidebarOpen = false, onOpenCodexSession, onCodexAttentionStatusChange }: SidebarProps) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const { setOpenMobile, state } = useSidebar()
@@ -605,9 +606,11 @@ export function AppSidebar({ meta, project, herdr, gitStatus, myboxFocusedPaneId
             const codexSessions = codexSidebarSessions.sessions.filter((session) => session.project === p)
             const projectAgents = projectAgentsFor(herdr, p)
             const herdrWorkspaceStatus = workspaceStatus(p)
+            const liveCodexStatus = codexSessionStatus?.project === p ? codexSessionStatus.status : null
             const combinedExternalStatus = highestPriorityAgentStatus([
               ...(herdrWorkspaceStatus ? [herdrWorkspaceStatus] : []),
               ...codexSessions.map(({ thread }) => thread.status),
+              ...(liveCodexStatus ? [liveCodexStatus] : []),
             ])
             const status = summarizeAgentStatuses(
               projectAgents,

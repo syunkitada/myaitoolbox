@@ -218,6 +218,7 @@ export default function App() {
         project={project}
         herdr={herdr.overview}
         gitStatus={gitStatus}
+        codexSessionStatus={codexFaviconSession}
         myboxFocusedPaneId={myboxFocusedPaneId}
         agentSidebarOpen={agentSidebar.open}
         onOpenCodexSession={handleOpenCodexSession}
