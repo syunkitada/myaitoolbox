@@ -559,6 +559,33 @@ func (m *codexAppServerManager) updateCollaborationMode(p *codexAppServerProcess
 	state.mu.Unlock()
 }
 
+func (m *codexAppServerManager) updateThreadModel(p *codexAppServerProcess, key codexThreadKey, model string) {
+	m.threadSubMu.Lock()
+	state := m.threadSubs[codexThreadSubscriptionKey{thread: key, process: p}]
+	m.threadSubMu.Unlock()
+	if state == nil {
+		return
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.startedThread != nil {
+		state.startedThread.Model = &model
+	}
+	var collaborationMode map[string]any
+	if json.Unmarshal(state.collaborationMode, &collaborationMode) != nil {
+		return
+	}
+	settings, ok := collaborationMode["settings"].(map[string]any)
+	if !ok {
+		return
+	}
+	settings["model"] = model
+	updated, err := json.Marshal(collaborationMode)
+	if err == nil {
+		state.collaborationMode = updated
+	}
+}
+
 func (m *codexAppServerManager) currentCollaborationMode(p *codexAppServerProcess, key codexThreadKey) json.RawMessage {
 	m.threadSubMu.Lock()
 	state := m.threadSubs[codexThreadSubscriptionKey{thread: key, process: p}]
@@ -1872,6 +1899,7 @@ type codexClientMessage struct {
 	Text              string          `json:"text"`
 	Images            []string        `json:"images"`
 	Mode              string          `json:"mode"`
+	Model             string          `json:"model"`
 	Objective         string          `json:"objective"`
 	Status            string          `json:"status"`
 	ApprovalsReviewer string          `json:"approvals_reviewer"`
@@ -1939,6 +1967,46 @@ func (s *Server) handleCodexClientMessageWithResult(ctx context.Context, p *code
 		return nil, err
 	case "respond":
 		return nil, s.codexAppServer.resolveServerRequest(key.project, key.thread, request.RequestID, request.Decision, request.Answers)
+	case "list_models":
+		type codexModelListPage struct {
+			Data       []json.RawMessage `json:"data"`
+			NextCursor *string           `json:"nextCursor"`
+		}
+		models := make([]json.RawMessage, 0)
+		cursor := ""
+		for page := 0; page < 100; page++ {
+			params := map[string]any{"includeHidden": false, "limit": 100}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+			result, err := p.request(ctx, "model/list", params)
+			if err != nil {
+				return nil, err
+			}
+			var response codexModelListPage
+			if err := json.Unmarshal(result, &response); err != nil {
+				return nil, errors.New("codex app-server returned an invalid model list")
+			}
+			models = append(models, response.Data...)
+			if response.NextCursor == nil || *response.NextCursor == "" {
+				return map[string]any{"data": models}, nil
+			}
+			if *response.NextCursor == cursor {
+				return nil, errors.New("codex app-server returned a repeated model list cursor")
+			}
+			cursor = *response.NextCursor
+		}
+		return nil, errors.New("codex app-server model list exceeded the pagination limit")
+	case "set_model":
+		model := strings.TrimSpace(request.Model)
+		if model == "" {
+			return nil, errors.New("codex model must not be empty")
+		}
+		if _, err := p.request(ctx, "thread/settings/update", map[string]any{"threadId": key.thread, "model": model}); err != nil {
+			return nil, err
+		}
+		s.codexAppServer.updateThreadModel(p, key, model)
+		return map[string]string{"model": model}, nil
 	case "set_mode":
 		mode := strings.TrimSpace(request.Mode)
 		if mode != "plan" && mode != "default" {

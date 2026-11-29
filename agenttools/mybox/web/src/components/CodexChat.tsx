@@ -14,6 +14,7 @@ const CODEX_IMAGE_MESSAGE_LIMIT_BYTES = 10 * 1024 * 1024
 type CodexTurnPlanStep = { step: string; status?: string }
 type CodexTurn = JsonObject & { id: string; status?: string; error?: unknown; items?: CodexItem[]; plan?: CodexTurnPlanStep[]; planExplanation?: string }
 type CodexItem = JsonObject & { id?: string; type?: string; text?: string }
+type CodexModel = { model: string; displayName: string; description?: string }
 type ApprovalRequest = { request_id: string; method: string; params: JsonObject }
 type PendingInitialPrompt = {
   threadId: string
@@ -791,6 +792,9 @@ export function CodexChat({
   const [goalDraft, setGoalDraft] = useState('')
   const [goal, setGoal] = useState<JsonObject | null>(null)
   const [collaborationMode, setCollaborationMode] = useState<string | null>(null)
+  const [codexModels, setCodexModels] = useState<CodexModel[]>([])
+  const [selectedModel, setSelectedModel] = useState('')
+  const [modelsLoading, setModelsLoading] = useState(false)
   const [approvalsReviewer, setApprovalsReviewer] = useState<CodexApprovalsReviewer>('guardian_subagent')
   const [planPromptTurnId, setPlanPromptTurnId] = useState<string | null>(null)
   const [initialPromptRetryThreadId, setInitialPromptRetryThreadId] = useState<string | null>(null)
@@ -813,6 +817,7 @@ export function CodexChat({
   const handledRequestedThreadRef = useRef<string | null>(null)
   const lastRequestedThreadRef = useRef<string | null>(null)
   const controlRequestSequenceRef = useRef(0)
+  const modelListRequestRef = useRef<string | null>(null)
   const handoffRequestRef = useRef<string | null>(null)
   const activeThreadIdRef = useRef<string | null>(null)
   const threadHasTurnsRef = useRef(false)
@@ -1056,6 +1061,12 @@ export function CodexChat({
     socketRef.current = null
     setCommandPaletteOpen(false)
     setSelectedThread(thread)
+    if (!automaticReconnect) {
+      setCodexModels([])
+      setSelectedModel(thread.model)
+      setModelsLoading(false)
+      modelListRequestRef.current = null
+    }
     planImplementationPendingRef.current = null
     if (!automaticReconnect) {
       setPlanPromptTurnId(null)
@@ -1221,6 +1232,11 @@ export function CodexChat({
       } else if (message.type === 'error') {
         const requestId = string(message.request_id)
         const messageError = string(message.error) || 'Codexとの接続でエラーが発生しました。'
+        const isModelListRequest = Boolean(requestId) && modelListRequestRef.current === requestId
+        if (isModelListRequest) {
+          setModelsLoading(false)
+          modelListRequestRef.current = null
+        }
         setError(messageError)
         if (requestId && handoffRequestRef.current === requestId) {
           handoffRequestRef.current = null
@@ -1230,7 +1246,7 @@ export function CodexChat({
         if (!requestId && planImplementationPendingRef.current === 'prompt') {
           planImplementationPendingRef.current = null
           setControlBusy(false)
-        } else if (requestId) {
+        } else if (requestId && !isModelListRequest) {
           setControlBusy(false)
         }
         const pendingInitialPrompt = pendingInitialPromptRef.current
@@ -1260,7 +1276,17 @@ export function CodexChat({
         const nextMode = mode || 'default'
         collaborationModeRef.current = nextMode
         setCollaborationMode(nextMode)
+        const model = string(record(record(message.collaboration_mode).settings).model) || thread.model
+        setSelectedModel(model)
+        if (model) {
+          setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
+          setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
+        }
         setApprovalsReviewer(codexApprovalsReviewer(message.approvals_reviewer))
+        const modelRequestId = `models-${thread.thread_id}-${Date.now()}`
+        modelListRequestRef.current = modelRequestId
+        setModelsLoading(true)
+        socket.send(JSON.stringify({ type: 'list_models', request_id: modelRequestId }))
         const latestTurn = turnsRef.current[turnsRef.current.length - 1]
         const completedPlan = nextMode === 'plan' && latestTurn?.status === 'completed' && turnHasPlan(latestTurn)
         const dismissedTurnId = readDismissedPlanPromptTurnId(project, thread.thread_id)
@@ -1313,11 +1339,35 @@ export function CodexChat({
         const control = string(message.control)
         const requestId = string(message.request_id)
         const result = record(message.result)
-        setControlBusy(false)
-        if (control === 'set_mode') {
+        if (control !== 'list_models') setControlBusy(false)
+        if (control === 'list_models') {
+          const data = Array.isArray(result.data) ? result.data : []
+          if (modelListRequestRef.current === requestId) setCodexModels(data.map((value) => record(value)).filter((value) => value.hidden !== true && Boolean(string(value.model))).map((value) => ({
+            model: string(value.model),
+            displayName: string(value.displayName) || string(value.model),
+            description: string(value.description),
+          })))
+          if (modelListRequestRef.current === requestId) {
+            setModelsLoading(false)
+            modelListRequestRef.current = null
+          }
+        } else if (control === 'set_model') {
+          const model = string(result.model)
+          if (model) {
+            setSelectedModel(model)
+            setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
+            setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
+          }
+        } else if (control === 'set_mode') {
           const nextMode = string(result.mode) || string(record(result.collaboration_mode).mode) || 'default'
+          const model = string(record(record(result.collaboration_mode).settings).model)
           collaborationModeRef.current = nextMode
           setCollaborationMode(nextMode)
+          if (model) {
+            setSelectedModel(model)
+            setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
+            setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
+          }
           if (planImplementationPendingRef.current && planImplementationPendingRef.current === requestId) {
             if (socket.readyState === WebSocket.OPEN) {
               planImplementationPendingRef.current = 'prompt'
@@ -1368,11 +1418,18 @@ export function CodexChat({
           setGoal(null)
           setGoalDraft('')
         } else if (method === 'thread/settings/updated' && string(params.threadId) === thread.thread_id) {
-          const mode = string(record(record(params.threadSettings).collaborationMode).mode)
-          const reviewer = string(record(params.threadSettings).approvalsReviewer)
+          const settings = record(params.threadSettings)
+          const mode = string(record(settings.collaborationMode).mode)
+          const model = string(settings.model)
+          const reviewer = string(settings.approvalsReviewer)
           if (mode) {
             collaborationModeRef.current = mode
             setCollaborationMode(mode)
+          }
+          if (model) {
+            setSelectedModel(model)
+            setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
+            setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
           }
           if (reviewer === 'user' || reviewer === 'auto_review' || reviewer === 'guardian_subagent') setApprovalsReviewer(reviewer)
         }
@@ -1548,6 +1605,10 @@ export function CodexChat({
       setCommandPaletteOpen(false)
     }
   }, [sendControl])
+
+  const changeModel = useCallback((model: string) => {
+    if (model && model !== selectedModel) sendControl('set_model', { model })
+  }, [selectedModel, sendControl])
 
   const changeApprovalsReviewer = useCallback((reviewer: CodexApprovalsReviewer) => {
     sendControl('set_approvals_reviewer', { approvals_reviewer: reviewer })
@@ -2230,7 +2291,7 @@ export function CodexChat({
         </div>
       </div>
       <div className="shrink-0 border-t p-2">
-        <div className="mb-1.5 flex min-w-0 items-center gap-1.5" data-testid="codex-command-strip">
+        <div className="mb-1.5 flex min-w-0 items-center gap-1.5 overflow-x-auto" data-testid="codex-command-strip">
           <label htmlFor="codex-mode-selector" className="sr-only">Codexモード</label>
           <select
             id="codex-mode-selector"
@@ -2248,6 +2309,20 @@ export function CodexChat({
             <option value="plan">Plan</option>
             <option value="goal">Goal</option>
           </select>
+          <label htmlFor="codex-model-selector" className="sr-only">Codexモデル</label>
+          <select
+            id="codex-model-selector"
+            aria-label="Codexモデル"
+            value={selectedModel}
+            onChange={(event) => changeModel(event.target.value)}
+            disabled={!connected || controlBusy || modelsLoading || codexModels.length === 0}
+            className="h-8 w-32 shrink-0 truncate rounded-md border bg-background px-1.5 text-xs"
+            title="次のCodex応答に使うモデルを切り替え"
+          >
+            {!selectedModel && <option value="" disabled>{modelsLoading ? 'モデル読込中…' : 'モデルなし'}</option>}
+            {selectedModel && !codexModels.some((model) => model.model === selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
+            {codexModels.map((model) => <option key={model.model} value={model.model} title={model.description}>{model.displayName}</option>)}
+          </select>
           <label htmlFor="codex-approval-reviewer" className="sr-only">承認モード</label>
           <select
             id="codex-approval-reviewer"
@@ -2264,7 +2339,7 @@ export function CodexChat({
           </select>
           <span className="shrink-0 text-[10px] text-muted-foreground">最近</span>
           {recentCommands.length > 0 ? (
-            <div className="codex-recent-command-list flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="最近使ったコマンド">
+            <div className="codex-recent-command-list flex shrink-0 items-center gap-1" aria-label="最近使ったコマンド">
               {recentCommands.map((command) => (
                 <Button
                   key={command.id}
