@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/sidebar'
 import { Separator } from '@/components/ui/separator'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
-import { highestPriorityAgentStatus, normalizeAgentStatus, projectAgentsFor } from '../utils/agent-sidebar-status'
+import { highestPriorityAgentStatus, normalizeAgentStatus, projectAgentsFor, summarizeAgentStatuses } from '../utils/agent-sidebar-status'
 import { CodexThreadStatus } from './CodexChat'
 
 interface SidebarProps {
@@ -601,9 +601,18 @@ export function AppSidebar({ meta, project, herdr, gitStatus, myboxFocusedPaneId
 
         <SidebarMenu className="sidebar-projects mt-1 pb-2">
           {(meta?.projects ?? []).map((p) => {
-            const status = workspaceStatus(p)
             const gs = gitStatus[p]
             const codexSessions = codexSidebarSessions.sessions.filter((session) => session.project === p)
+            const projectAgents = projectAgentsFor(herdr, p)
+            const herdrWorkspaceStatus = workspaceStatus(p)
+            const combinedExternalStatus = highestPriorityAgentStatus([
+              ...(herdrWorkspaceStatus ? [herdrWorkspaceStatus] : []),
+              ...codexSessions.map(({ thread }) => thread.status),
+            ])
+            const status = summarizeAgentStatuses(
+              projectAgents,
+              combinedExternalStatus === 'unknown' ? null : combinedExternalStatus,
+            ).status
             return (
               <SidebarMenuItem key={p}>
                 <SidebarMenuButton
@@ -628,18 +637,12 @@ export function AppSidebar({ meta, project, herdr, gitStatus, myboxFocusedPaneId
                         <GitBranch className="size-3.5" />
                       </span>
                     )}
-                    {codexSessions.length > 0 && (
-                      <span className="flex items-center gap-0.5 text-[10px] text-blue-600 dark:text-blue-400" aria-label={`${codexSessions.length} active or unconfirmed Codex sessions`}>
-                        <MessageSquareText className="size-3" />{codexSessions.length}
-                      </span>
-                    )}
-                    {status && (
-                      <span
-                        className={`herdr-workspace-status inline-block size-2 shrink-0 rounded-full ${statusDotClass(status)} ${status === 'working' ? 'animate-pulse' : ''}`}
-                        role="img"
-                        aria-label={`Herdr workspace status ${status}`}
-                      />
-                    )}
+                    <span
+                      className={`project-ai-status inline-block size-2 shrink-0 rounded-full ${statusDotClass(status)} ${status === 'working' ? 'animate-pulse' : ''}`}
+                      role="img"
+                      aria-label={`Project AI status ${status}`}
+                      title={`Project AI status ${status}`}
+                    />
                   </span>
                 </SidebarMenuButton>
                 <SidebarMenuAction

@@ -115,6 +115,38 @@ describe('AppSidebar agent navigation', () => {
     expect(within(returned).queryByText('更新失敗')).not.toBeInTheDocument()
   })
 
+  it('includes the Herdr workspace status when aggregating a project with Codex sessions', async () => {
+    mocks.listActiveCodexSessions.mockResolvedValue({
+      sessions: [{
+        project: 'demo',
+        thread: {
+          thread_id: 'codex-running',
+          title: 'Codex',
+          preview: '',
+          created_at: 1,
+          updated_at: 1,
+          status: 'running',
+          model: '',
+        },
+      }],
+      truncated: false,
+    })
+    const herdrWithBlockedWorkspace = {
+      ...herdr,
+      workspaces: [{ ...herdr.workspaces[0], agent_status: 'blocked' }],
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={meta} project="demo" herdr={herdrWithBlockedWorkspace} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByRole('img', { name: 'Project AI status blocked' })).toBeInTheDocument()
+  })
+
   it('does not let a slower file-agent lookup override a later agent click', async () => {
     let resolveList: ((entries: Array<{ path: string; name: string; kind: 'file' | 'dir' }>) => void) | undefined
     mocks.listFiles.mockImplementation(
