@@ -332,7 +332,16 @@ function updateTurn(turns: CodexTurn[], incoming: JsonObject): CodexTurn[] {
   if (!id) return turns
   const index = turns.findIndex((turn) => turn.id === id)
   if (index < 0) return [...turns, incoming as CodexTurn].sort((a, b) => Number(a.startedAt ?? 0) - Number(b.startedAt ?? 0))
-  return turns.map((turn, turnIndex) => turnIndex === index ? { ...turn, ...incoming } as CodexTurn : turn)
+  return turns.map((turn, turnIndex) => {
+    if (turnIndex !== index) return turn
+    const merged = { ...turn, ...incoming } as CodexTurn
+    // App-server turn snapshots such as turn/completed may deliberately omit
+    // streamed items. Keep the client-side item events in that case.
+    if (Array.isArray(incoming.items) && incoming.items.length === 0 && (turn.items?.length ?? 0) > 0) {
+      merged.items = turn.items
+    }
+    return merged
+  })
 }
 
 function updateItem(turns: CodexTurn[], turnId: string, incoming: CodexItem): CodexTurn[] {
@@ -1446,7 +1455,9 @@ export function CodexChat({
             ...currentTurn,
             ...completedPayload,
             id: completedTurnId,
-            items: Array.isArray(completedPayload.items) ? completedPayload.items as CodexItem[] : currentTurn?.items,
+            items: Array.isArray(completedPayload.items) && completedPayload.items.length > 0
+              ? completedPayload.items as CodexItem[]
+              : currentTurn?.items ?? [],
           } as CodexTurn
           const status = string(completedTurn.status) || string(params.status) || 'completed'
           const notificationStatus = codexTurnNotificationStatus(status)
