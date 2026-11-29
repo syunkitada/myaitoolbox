@@ -2344,53 +2344,6 @@ export function CodexChat({
             <option value="plan">Plan</option>
             <option value="goal">Goal</option>
           </select>
-          <label htmlFor="codex-model-selector" className="sr-only">Codexモデル</label>
-          <select
-            id="codex-model-selector"
-            aria-label="Codexモデル"
-            value={selectedModel}
-            onChange={(event) => changeModel(event.target.value)}
-            disabled={!connected || controlBusy || modelsLoading || codexModels.length === 0}
-            className="h-8 w-32 shrink-0 truncate rounded-md border bg-background px-1.5 text-xs"
-            title="次のCodex応答に使うモデルを切り替え"
-          >
-            {!selectedModel && <option value="" disabled>{modelsLoading ? 'モデル読込中…' : 'モデルなし'}</option>}
-            {selectedModel && !codexModels.some((model) => model.model === selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
-            {codexModels.map((model) => <option key={model.model} value={model.model} title={model.description}>{model.displayName}</option>)}
-          </select>
-          <label htmlFor="codex-reasoning-effort" className="sr-only">Reasoning effort</label>
-          <select
-            id="codex-reasoning-effort"
-            aria-label="Reasoning effort"
-            value={reasoningEffort}
-            onChange={(event) => {
-              if (isCodexReasoningEffort(event.target.value)) changeReasoningEffort(event.target.value)
-            }}
-            disabled={!connected || controlBusy}
-            className="h-8 w-24 shrink-0 rounded-md border bg-background px-1.5 text-xs"
-            title="次のCodex応答で使うReasoning effortを変更"
-          >
-            {!reasoningEffort && <option value="">effort未設定</option>}
-            {reasoningEffort && !isCodexReasoningEffort(reasoningEffort) && <option value={reasoningEffort}>現在値: {reasoningEffort}</option>}
-            <option value="low">Reasoning: Low</option>
-            <option value="medium">Reasoning: Medium</option>
-            <option value="high">Reasoning: High</option>
-            <option value="xhigh">Reasoning: Extra high</option>
-          </select>
-          <label htmlFor="codex-approval-reviewer" className="sr-only">承認モード</label>
-          <select
-            id="codex-approval-reviewer"
-            aria-label="承認モード"
-            value={approvalsReviewer}
-            onChange={(event) => changeApprovalsReviewer(codexApprovalsReviewer(event.target.value))}
-            disabled={!connected || controlBusy}
-            className="h-8 w-24 shrink-0 rounded-md border bg-background px-1.5 text-xs"
-            title="Codexの承認要求を自動レビューするか選択"
-          >
-            <option value="user">承認: 手動</option>
-            <option value="auto_review">承認: 自動</option>
-            <option value="guardian_subagent">承認: Guardian</option>
-          </select>
           <span className="shrink-0 text-[10px] text-muted-foreground">最近</span>
           {recentCommands.length > 0 ? (
             <div className="codex-recent-command-list flex shrink-0 items-center gap-1" aria-label="最近使ったコマンド">
@@ -2488,6 +2441,64 @@ export function CodexChat({
                 <Button variant="ghost" size="xs" className="cursor-pointer self-start" onClick={() => setGoalEditorOpen(false)}>コマンド一覧に戻る</Button>
               </div>
             ) : <>
+            <div className="flex flex-col gap-2">
+              <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">応答設定</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <label htmlFor="codex-model-selector" className="text-xs">モデル</label>
+                  <select
+                    id="codex-model-selector"
+                    aria-label="Codexモデル"
+                    value={selectedModel}
+                    onChange={(event) => changeModel(event.target.value)}
+                    disabled={!connected || controlBusy || modelsLoading || codexModels.length === 0}
+                    className="h-8 min-w-0 rounded-md border bg-background px-2 text-xs"
+                    title="次のCodex応答に使うモデルを切り替え"
+                  >
+                    {!selectedModel && <option value="" disabled>{modelsLoading ? 'モデル読込中…' : 'モデルなし'}</option>}
+                    {selectedModel && !codexModels.some((model) => model.model === selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
+                    {codexModels.map((model) => <option key={model.model} value={model.model} title={model.description}>{model.displayName}</option>)}
+                  </select>
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <label htmlFor="codex-reasoning-effort" className="text-xs">Reasoning effort</label>
+                  <select
+                    id="codex-reasoning-effort"
+                    aria-label="Reasoning effort"
+                    value={reasoningEffort}
+                    onChange={(event) => {
+                      if (isCodexReasoningEffort(event.target.value)) changeReasoningEffort(event.target.value)
+                    }}
+                    disabled={!connected || controlBusy}
+                    className="h-8 min-w-0 rounded-md border bg-background px-2 text-xs"
+                    title="次のCodex応答で使うReasoning effortを変更"
+                  >
+                    {!reasoningEffort && <option value="">effort未設定</option>}
+                    {reasoningEffort && !isCodexReasoningEffort(reasoningEffort) && <option value={reasoningEffort}>現在値: {reasoningEffort}</option>}
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="xhigh">Extra high</option>
+                  </select>
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <label htmlFor="codex-approval-reviewer" className="text-xs">承認モード</label>
+                  <select
+                    id="codex-approval-reviewer"
+                    aria-label="承認モード"
+                    value={approvalsReviewer}
+                    onChange={(event) => changeApprovalsReviewer(codexApprovalsReviewer(event.target.value))}
+                    disabled={!connected || controlBusy}
+                    className="h-8 min-w-0 rounded-md border bg-background px-2 text-xs"
+                    title="Codexの承認要求を自動レビューするか選択"
+                  >
+                    <option value="user">手動</option>
+                    <option value="auto_review">自動レビュー</option>
+                    <option value="guardian_subagent">Guardian</option>
+                  </select>
+                </div>
+              </div>
+            </div>
             <div className="flex flex-col gap-2">
               <p className="text-xs font-semibold tracking-wider text-muted-foreground uppercase">会話</p>
               <Button

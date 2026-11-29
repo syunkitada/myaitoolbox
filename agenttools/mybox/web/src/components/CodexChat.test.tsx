@@ -38,6 +38,11 @@ async function selectThread(threadId = 'thread-1') {
   fireEvent.click(button)
 }
 
+async function openCommandPalette() {
+  fireEvent.click(screen.getByRole('button', { name: 'Codexコマンド' }))
+  return screen.findByTestId('codex-command-palette')
+}
+
 class MockWebSocket {
   static OPEN = 1
   static latest: MockWebSocket | undefined
@@ -467,11 +472,13 @@ describe('CodexChat', () => {
 
     const socket = MockWebSocket.latest
     await act(async () => socket?.emit({ type: 'ready', approvals_reviewer: 'user' }))
-    fireEvent.change(screen.getByRole('combobox', { name: '承認モード' }), { target: { value: 'auto_review' } })
+    const palette = await openCommandPalette()
+    const approvalMode = within(palette).getByRole('combobox', { name: '承認モード' })
+    fireEvent.change(approvalMode, { target: { value: 'auto_review' } })
     await waitFor(() => expect(socket?.sent.some((message) => message.includes('"type":"set_approvals_reviewer"') && message.includes('"approvals_reviewer":"auto_review"'))).toBe(true))
     const control = JSON.parse(socket?.sent.at(-1) ?? '{}') as { request_id: string }
     await act(async () => socket?.emit({ type: 'control_response', control: 'set_approvals_reviewer', request_id: control.request_id, result: { approvals_reviewer: 'auto_review' } }))
-    expect(screen.getByRole('combobox', { name: '承認モード' })).toHaveValue('auto_review')
+    expect(approvalMode).toHaveValue('auto_review')
   })
 
   it('changes the reasoning effort for the current conversation and follows mode presets', async () => {
@@ -480,7 +487,23 @@ describe('CodexChat', () => {
     await screen.findByText(/I will update the/)
     const socket = MockWebSocket.latest
     await act(async () => socket?.emit({ type: 'ready', collaboration_mode: { mode: 'default', settings: { model: 'gpt-5-codex', reasoning_effort: 'minimal' } }, approvals_reviewer: 'user' }))
-    const effort = screen.getByRole('combobox', { name: 'Reasoning effort' })
+    const palette = await openCommandPalette()
+    const commandStrip = screen.getByTestId('codex-command-strip')
+    expect(commandStrip.querySelector('#codex-model-selector')).toBeNull()
+    expect(commandStrip.querySelector('#codex-reasoning-effort')).toBeNull()
+    expect(commandStrip.querySelector('#codex-approval-reviewer')).toBeNull()
+
+    const modelRequest = socket?.sent.map((message) => JSON.parse(message) as { type?: string; request_id?: string }).find((message) => message.type === 'list_models')
+    expect(modelRequest?.request_id).toBeTruthy()
+    await act(async () => socket?.emit({ type: 'control_response', control: 'list_models', request_id: modelRequest?.request_id, result: { data: [{ model: 'gpt-5-codex', displayName: 'GPT-5 Codex' }, { model: 'gpt-5.2-codex', displayName: 'GPT-5.2 Codex' }] } }))
+    const model = within(palette).getByRole('combobox', { name: 'Codexモデル' })
+    fireEvent.change(model, { target: { value: 'gpt-5.2-codex' } })
+    await waitFor(() => expect(socket?.sent.some((message) => message.includes('"type":"set_model"') && message.includes('"model":"gpt-5.2-codex"'))).toBe(true))
+    const modelControl = JSON.parse(socket?.sent.at(-1) ?? '{}') as { request_id: string }
+    await act(async () => socket?.emit({ type: 'control_response', control: 'set_model', request_id: modelControl.request_id, result: { model: 'gpt-5.2-codex' } }))
+    expect(model).toHaveValue('gpt-5.2-codex')
+
+    const effort = within(palette).getByRole('combobox', { name: 'Reasoning effort' })
     expect(effort).toHaveValue('minimal')
     expect(effort).toBeEnabled()
     expect(within(effort).getByRole('option', { name: '現在値: minimal' })).toBeInTheDocument()
@@ -501,9 +524,10 @@ describe('CodexChat', () => {
     const socket = MockWebSocket.latest
     await act(async () => socket?.emit({ type: 'ready', approvals_reviewer: 'guardian_subagent' }))
 
-    const reviewer = screen.getByRole('combobox', { name: '承認モード' })
+    const palette = await openCommandPalette()
+    const reviewer = within(palette).getByRole('combobox', { name: '承認モード' })
     expect(reviewer).toHaveValue('guardian_subagent')
-    expect(within(reviewer).getByRole('option', { name: '承認: Guardian' })).toBeInTheDocument()
+    expect(within(reviewer).getByRole('option', { name: 'Guardian' })).toBeInTheDocument()
   })
 
   it('updates the displayed approval reviewer from a thread settings notification', async () => {
@@ -521,6 +545,7 @@ describe('CodexChat', () => {
       })
     })
 
-    expect(screen.getByRole('combobox', { name: '承認モード' })).toHaveValue('guardian_subagent')
+    const palette = await openCommandPalette()
+    expect(within(palette).getByRole('combobox', { name: '承認モード' })).toHaveValue('guardian_subagent')
   })
 })
