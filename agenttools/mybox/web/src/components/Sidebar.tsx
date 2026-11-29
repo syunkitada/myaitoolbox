@@ -495,6 +495,7 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
 
   const workspaceStatus = (name: string): string | null =>
     herdr?.workspaces.find((w) => w.label === name)?.agent_status ?? null
+  const herdrAgents = herdr?.panes_available === false ? [] : (herdr?.agents ?? [])
 
   // workspaceProject maps a herdr workspace to a known project label, so an
   // agent can be opened in the Herdr tab of the project its workspace belongs
@@ -696,9 +697,12 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
               {herdr?.available === false && (
                 <span className="ml-auto text-[10px] normal-case opacity-60">offline</span>
               )}
+              {herdr?.available && herdr.panes_available === false && (
+                <span className="ml-auto text-[10px] normal-case opacity-60">unverified</span>
+              )}
             </li>
           )}
-          {(herdr?.agents ?? []).map((a) => {
+          {herdrAgents.map((a) => {
             const dir = dirName(a.cwd)
             return (
               <SidebarMenuItem key={a.pane_id}>
@@ -769,7 +773,10 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
               )}
             </SidebarMenuItem>
           ))}
-          {herdr && herdr.available && herdr.agents.length === 0 && codexSidebarSessions.sessions.length === 0 && !collapsed ? (
+          {herdr?.available && herdr.panes_available === false && codexSidebarSessions.sessions.length === 0 && !collapsed ? (
+            <p className="px-2 text-xs text-sidebar-foreground/60">Could not verify Herdr sessions. Retrying…</p>
+          ) : null}
+          {herdr && herdr.available && herdr.panes_available !== false && herdrAgents.length === 0 && codexSidebarSessions.sessions.length === 0 && !collapsed ? (
             <p className="px-2 text-xs text-sidebar-foreground/60">No agents running.</p>
           ) : null}
           {!collapsed && (

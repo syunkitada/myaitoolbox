@@ -197,7 +197,17 @@ export function AgentSidebar({
   const agents = overview?.agents ?? []
   const tabs = overview?.tabs ?? []
   const panes = overview?.panes ?? []
-  const projectAgents = useMemo(() => projectAgentsFor(overview, project), [overview, project])
+  const projectAgents = useMemo(() => {
+    const agentsForProject = projectAgentsFor(overview, project)
+    if (!requestedAgent || agentsForProject.some((agent) => agent.pane_id === requestedAgent)) {
+      return agentsForProject
+    }
+    // The global sidebar can link to Herdr workspaces that are not registered
+    // as mybox projects. Keep that explicitly requested live pane visible in
+    // this panel instead of treating the project filter as proof it is gone.
+    const requested = agents.find((agent) => agent.pane_id === requestedAgent)
+    return requested ? [...agentsForProject, requested] : agentsForProject
+  }, [agents, overview, project, requestedAgent])
   const collapsedStatus = summarizeAgentStatuses(projectAgents, mode === 'codex' ? currentCodexSessionStatus : null)
   const selectedAgent = projectAgents.find((agent) => agent.pane_id === openAgentPaneId)
   const linkedTasks = useMemo(() => {
@@ -285,11 +295,11 @@ export function AgentSidebar({
   }, [agentKind, agentTab, onOpenAgentChange, onOpenAgentPane, onOpenChange, refresh, reportError, startingAgent])
 
   useEffect(() => {
-    if (overview?.available && openAgentPaneId && !selectedAgent) {
+    if (overview?.available && overview.panes_available !== false && openAgentPaneId && !selectedAgent) {
       if (pendingOpenAgentPaneId === openAgentPaneId) return
       onOpenAgentChange(null)
     }
-  }, [onOpenAgentChange, openAgentPaneId, overview?.available, pendingOpenAgentPaneId, selectedAgent])
+  }, [onOpenAgentChange, openAgentPaneId, overview?.available, overview?.panes_available, pendingOpenAgentPaneId, selectedAgent])
 
   useEffect(() => {
     if (!requestedAgent) {
@@ -298,12 +308,24 @@ export function AgentSidebar({
     }
     const requestKey = `${pathname}:${requestedAgent}`
     if (handledRequestRef.current === requestKey) return
-    if (!projectAgents.some((agent) => agent.pane_id === requestedAgent)) return
+    if (!overview?.available || overview.panes_available === false) return
+    if (!projectAgents.some((agent) => agent.pane_id === requestedAgent)) {
+      handledRequestRef.current = requestKey
+      setSearchParams((current) => {
+        if (current.get('agent') !== requestedAgent) return current
+        const next = new URLSearchParams(current)
+        next.delete('agent')
+        return next
+      }, { replace: true })
+      if (openAgentPaneId === requestedAgent) onOpenAgentChange(null)
+      reportError('This Herdr session has ended. The agent list was refreshed.')
+      return
+    }
     handledRequestRef.current = requestKey
     onModeChange('herdr')
     onOpenAgentChange(requestedAgent)
     onOpenChange(true)
-  }, [onModeChange, onOpenAgentChange, onOpenChange, pathname, projectAgents, requestedAgent])
+  }, [onModeChange, onOpenAgentChange, onOpenChange, openAgentPaneId, overview?.available, overview?.panes_available, pathname, projectAgents, reportError, requestedAgent, setSearchParams])
 
   const selectedPaneId = selectedAgent?.pane_id ?? null
   useEffect(() => {
@@ -495,7 +517,12 @@ export function AgentSidebar({
           </div>
         )}
         {!overview && loading && <p className="py-4 text-center text-xs text-muted-foreground">Loading agents…</p>}
-        {overview?.available && projectAgents.length === 0 && (
+        {overview?.available && overview.panes_available === false && (
+          <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
+            Could not verify Herdr sessions. Retrying…
+          </p>
+        )}
+        {overview?.available && overview.panes_available !== false && projectAgents.length === 0 && (
           <p className="rounded-md border border-dashed p-4 text-center text-xs text-muted-foreground">
             No herdr agents running for project "{project}".
           </p>

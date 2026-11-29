@@ -444,11 +444,14 @@ type HerdrOpResponse struct {
 
 // HerdrOverview defines model for HerdrOverview.
 type HerdrOverview struct {
-	Agents     []HerdrAgent     `json:"agents"`
-	Available  bool             `json:"available"`
-	Panes      []HerdrPane      `json:"panes"`
-	Tabs       []HerdrTab       `json:"tabs"`
-	Workspaces []HerdrWorkspace `json:"workspaces"`
+	Agents    []HerdrAgent `json:"agents"`
+	Available bool         `json:"available"`
+	Panes     []HerdrPane  `json:"panes"`
+
+	// PanesAvailable Whether the current Herdr pane list was fetched successfully. Agents are empty when this is false because their live panes could not be verified.
+	PanesAvailable *bool            `json:"panes_available,omitempty"`
+	Tabs           []HerdrTab       `json:"tabs"`
+	Workspaces     []HerdrWorkspace `json:"workspaces"`
 }
 
 // HerdrPane defines model for HerdrPane.

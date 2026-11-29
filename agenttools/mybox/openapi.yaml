@@ -2042,6 +2042,9 @@ components:
       properties:
         available:
           type: boolean
+        panes_available:
+          type: boolean
+          description: Whether the current Herdr pane list was fetched successfully. Agents are empty when this is false because their live panes could not be verified.
         workspaces:
           type: array
           items:

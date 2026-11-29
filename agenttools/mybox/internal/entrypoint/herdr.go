@@ -229,12 +229,14 @@ func (s *Server) enrichHerdrAgentsWithTasks(ctx context.Context, app *App, agent
 // When the herdr CLI or server is unavailable it reports available=false
 // instead of failing so that the UI can degrade gracefully.
 func (s *Server) GetHerdrOverview(w http.ResponseWriter, r *http.Request) {
+	panesAvailable := false
 	overview := &api.HerdrOverview{
-		Available:  false,
-		Workspaces: []api.HerdrWorkspace{},
-		Agents:     []api.HerdrAgent{},
-		Tabs:       []api.HerdrTab{},
-		Panes:      []api.HerdrPane{},
+		Available:      false,
+		Workspaces:     []api.HerdrWorkspace{},
+		Agents:         []api.HerdrAgent{},
+		Tabs:           []api.HerdrTab{},
+		Panes:          []api.HerdrPane{},
+		PanesAvailable: &panesAvailable,
 	}
 	wsOut, err := s.runHerdr(r.Context(), "workspace", "list")
 	if err != nil {
@@ -319,6 +321,7 @@ func (s *Server) GetHerdrOverview(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(paneOut, &env); err == nil {
 			var list herdrPaneListResult
 			if err := json.Unmarshal(env.Result, &list); err == nil {
+				panesAvailable = true
 				for _, raw := range list.Panes {
 					pane := api.HerdrPane{
 						PaneId:      raw.PaneID,
@@ -336,6 +339,23 @@ func (s *Server) GetHerdrOverview(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+	}
+	if panesAvailable {
+		livePaneIDs := make(map[string]struct{}, len(overview.Panes))
+		for _, pane := range overview.Panes {
+			livePaneIDs[pane.PaneId] = struct{}{}
+		}
+		liveAgents := make([]api.HerdrAgent, 0, len(overview.Agents))
+		for _, agent := range overview.Agents {
+			if _, exists := livePaneIDs[agent.PaneId]; exists {
+				liveAgents = append(liveAgents, agent)
+			}
+		}
+		overview.Agents = liveAgents
+	} else {
+		// Do not report agent rows as current when their backing panes could not
+		// be verified. The UI can retry without presenting these as openable.
+		overview.Agents = []api.HerdrAgent{}
 	}
 	if app, err := s.getApp(r); err == nil {
 		s.enrichHerdrAgentsWithTasks(r.Context(), app, overview.Agents)

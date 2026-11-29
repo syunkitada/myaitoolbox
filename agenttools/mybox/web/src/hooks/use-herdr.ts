@@ -27,7 +27,7 @@ export function useHerdrOverview(intervalMs = 5000, myboxFocusedPaneId: string |
       const overview = await api.getHerdrOverview()
       // Drop stale responses that resolve after a newer refresh was started.
       if (mySeq !== seq.current) return
-      if (overview.available) {
+      if (overview.available && overview.panes_available !== false) {
         updateHerdrStatusMemory(statusMemory.current, overview.agents)
         acknowledgeHerdrStatusMemory(
           statusMemory.current,
@@ -40,7 +40,11 @@ export function useHerdrOverview(intervalMs = 5000, myboxFocusedPaneId: string |
     } catch (e) {
       if (mySeq !== seq.current) return
       setState((prev) => ({
-        overview: prev.overview,
+        // Do not keep presenting the last successful agent list as current
+        // after the overview request itself has failed.
+        overview: prev.overview
+          ? { ...prev.overview, agents: [], panes_available: false }
+          : null,
         error: e instanceof Error ? e.message : String(e),
         loading: false,
       }))
@@ -63,7 +67,7 @@ export function useHerdrOverview(intervalMs = 5000, myboxFocusedPaneId: string |
   }, [refresh, intervalMs])
 
   useEffect(() => {
-    if (!state.overview?.available) return
+    if (!state.overview?.available || state.overview.panes_available === false) return
     acknowledgeHerdrStatusMemory(statusMemory.current, state.overview.agents, myboxFocusedPaneId)
     persistHerdrStatusMemory(statusMemory.current)
   }, [myboxFocusedPaneId, state.overview])

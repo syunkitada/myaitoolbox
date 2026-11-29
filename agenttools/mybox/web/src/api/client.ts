@@ -356,6 +356,7 @@ export interface HerdrLayout {
 
 export interface HerdrOverview {
   available: boolean
+  panes_available?: boolean
   workspaces: HerdrWorkspace[]
   agents: HerdrAgent[]
   tabs: HerdrTab[]
