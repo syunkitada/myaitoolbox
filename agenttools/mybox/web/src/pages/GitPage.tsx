@@ -22,6 +22,7 @@ import {
 import { GitBranch as GitBranchInfo, GitDetail, GitFile, GitLogEntry, GitResult, api } from '../api/client'
 import { Button } from '../components/ui/button'
 import { Textarea } from '../components/ui/textarea'
+import { Input } from '../components/ui/input'
 import { Card, CardContent } from '../components/ui/card'
 import { Sheet, SheetContent } from '../components/ui/sheet'
 import { DiffView } from '../components/DiffView'
@@ -38,7 +39,7 @@ const EXPLORER_WIDTH_STORAGE_KEY = 'mybox_git_explorer_width'
 const LOG_PAGE_SIZE = 30
 const DEFAULT_EXPLORER_WIDTH = 280
 
-type GitViewMode = 'working-tree' | 'log'
+type GitViewMode = 'working-tree' | 'log' | 'main-diff'
 
 interface GitWorkspaceProps {
   refreshMeta: () => Promise<void>
@@ -108,6 +109,9 @@ function ModeToggle({ mode, onChange }: { mode: GitViewMode; onChange: (m: GitVi
       >
         <History />
         Log
+      </Button>
+      <Button variant={mode === 'main-diff' ? 'secondary' : 'ghost'} size="sm" onClick={() => onChange('main-diff')} aria-pressed={mode === 'main-diff'} data-testid="git-mode-main-diff">
+        Compare
       </Button>
     </div>
   )
@@ -382,6 +386,9 @@ function SimpleTreeList({
   onLoadMore,
   branches,
   branchesLoading,
+  compareRefInput,
+  onCompareRefInputChange,
+  onCompareRef,
   currentBranch,
   onCheckout,
   onNewBranch,
@@ -407,6 +414,9 @@ function SimpleTreeList({
   onLoadMore: () => void
   branches: GitBranchInfo[]
   branchesLoading: boolean
+  compareRefInput: string
+  onCompareRefInputChange: (value: string) => void
+  onCompareRef: () => void
   currentBranch: string
   onCheckout: (branch: string) => void
   onNewBranch: () => void
@@ -464,6 +474,26 @@ function SimpleTreeList({
           onSelect={onSelectCommit}
           onLoadMore={onLoadMore}
         />
+      ) : mode === 'main-diff' ? (
+        <div className="space-y-2 px-1 py-2">
+          <label htmlFor="git-compare-ref" className="text-xs text-muted-foreground">Compare with branch</label>
+          <Input
+            id="git-compare-ref"
+            value={compareRefInput}
+            onChange={(event) => onCompareRefInputChange(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') onCompareRef() }}
+            placeholder="origin default branch"
+            list="git-compare-refs"
+            data-testid="git-compare-ref"
+          />
+          <datalist id="git-compare-refs">
+            {branches.flatMap((branch) => [branch.name, branch.upstream].filter((name): name is string => Boolean(name)))
+              .filter((name, index, names) => names.indexOf(name) === index)
+              .map((name) => <option key={name} value={name} />)}
+          </datalist>
+          <Button size="sm" variant="outline" onClick={onCompareRef}>Compare</Button>
+          <p className="text-xs text-muted-foreground">Leave blank to use origin&apos;s default branch. Only committed changes since the branches diverged are shown.</p>
+        </div>
       ) : !hasChanges ? (
         <div className="flex flex-col items-start gap-2 p-2 text-sm text-muted-foreground">
           <CheckCircle2 className="size-5 text-green-600" />
@@ -778,6 +808,11 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(null)
   const [commitDiff, setCommitDiff] = useState<string | null>(null)
   const [commitDiffLoading, setCommitDiffLoading] = useState(false)
+  const [mainDiff, setMainDiff] = useState<string | null>(null)
+  const [mainDiffLoading, setMainDiffLoading] = useState(false)
+  const [mainDiffError, setMainDiffError] = useState<string | null>(null)
+  const [compareRefInput, setCompareRefInput] = useState('')
+  const [compareRef, setCompareRef] = useState('')
   const [editing, setEditing] = useState(false)
   const [editorContent, setEditorContent] = useState('')
   const [editorOriginal, setEditorOriginal] = useState('')
@@ -858,12 +893,27 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
     }
   }, [selectedCommitHash, scope])
 
+  useEffect(() => {
+    if (mode !== 'main-diff') return
+    let cancelled = false
+    setMainDiffLoading(true)
+    setMainDiffError(null)
+    api.getGitMainDiff(scope, compareRef || undefined)
+      .then((res) => { if (!cancelled) setMainDiff(res.diff) })
+      .catch((e) => { if (!cancelled) setMainDiffError(e instanceof Error ? e.message : String(e)) })
+      .finally(() => { if (!cancelled) setMainDiffLoading(false) })
+    return () => { cancelled = true }
+  }, [compareRef, mode, scope])
+
   const handleModeChange = useCallback(
     async (m: GitViewMode) => {
       if (m === mode) return
       if (editing && editorDirty && !(await confirm('There are unsaved changes in the editor. Discard them?'))) return
       setMode(m)
       resetEditor()
+      setMainDiff(null)
+      setMainDiffError(null)
+      if (m === 'main-diff') setCompareRef(compareRefInput.trim())
       if (m === 'log') {
         setLogEntries([])
         setLogHasMore(true)
@@ -874,7 +924,7 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
         setCommitDiff(null)
       }
     },
-    [confirm, editorDirty, editing, mode, resetEditor],
+    [compareRefInput, confirm, editorDirty, editing, mode, resetEditor],
   )
 
   const handleSelectCommit = useCallback((e: GitLogEntry) => {
@@ -1259,6 +1309,9 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
       scope={scope}
       branches={branches}
       branchesLoading={branchesLoading}
+      compareRefInput={compareRefInput}
+      onCompareRefInputChange={setCompareRefInput}
+      onCompareRef={() => setCompareRef(compareRefInput.trim())}
       currentBranch={currentBranch}
       onCheckout={handleCheckout}
       onNewBranch={handleNewBranch}
@@ -1513,7 +1566,15 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
                 </div>
                 <Card className="gap-0 p-4">
                   <CardContent className="px-0 py-0">
-                    {mode === 'log' ? (
+                    {mode === 'main-diff' ? (
+                      mainDiffLoading ? (
+                        <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><RefreshCw className="size-4 animate-spin" />Loading diff…</div>
+                      ) : mainDiffError ? (
+                        <div className="py-8 text-center text-sm text-red-600" data-testid="git-main-diff-error">{mainDiffError}</div>
+                      ) : (
+                        <CommitDiffView diff={mainDiff ?? ''} />
+                      )
+                    ) : mode === 'log' ? (
                       commitDiffLoading ? (
                         <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
                           <RefreshCw className="size-4 animate-spin" />
