@@ -115,6 +115,43 @@ describe('AppSidebar agent navigation', () => {
     expect(within(returned).queryByText('更新失敗')).not.toBeInTheDocument()
   })
 
+  it('acknowledges a completed Codex session when its conversation is opened', async () => {
+    mocks.listActiveCodexSessions.mockResolvedValue({
+      sessions: [{
+        project: 'demo',
+        thread: {
+          thread_id: 'finished',
+          title: 'Finished work',
+          preview: '',
+          created_at: 1,
+          updated_at: 1,
+          status: 'completed',
+          model: '',
+        },
+      }],
+      truncated: false,
+    })
+    const onOpenCodexSession = vi.fn()
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={meta} project="demo" herdr={herdr} gitStatus={{}} onOpenCodexSession={onOpenCodexSession} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    const row = await screen.findByTestId('sidebar-codex-agent-demo-finished')
+    expect(within(row).queryByText('未確認')).not.toBeInTheDocument()
+    expect(JSON.parse(window.localStorage.getItem('mybox.codex.sidebar-sessions.v1') ?? '{}').pending).toHaveLength(1)
+    fireEvent.click(within(row).getByText('demo: Finished work'))
+
+    await waitFor(() => {
+      expect(JSON.parse(window.localStorage.getItem('mybox.codex.sidebar-sessions.v1') ?? '{}').pending).toHaveLength(0)
+    })
+    expect(onOpenCodexSession).toHaveBeenCalledWith('demo', 'finished')
+  })
+
   it('includes the Herdr workspace status when aggregating a project with Codex sessions', async () => {
     mocks.listActiveCodexSessions.mockResolvedValue({
       sessions: [{

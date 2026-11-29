@@ -729,10 +729,11 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
                     codexSidebarSessions.acknowledge(sessionProject, thread.thread_id)
                     return
                   }
+                  if (unconfirmed) codexSidebarSessions.acknowledge(sessionProject, thread.thread_id)
                   handleNav()
                   onOpenCodexSession?.(sessionProject, thread.thread_id)
                 }}
-                tooltip={`${sessionProject} · ${thread.title || 'Codex conversation'} · ${unconfirmed ? '完了・未確認' : thread.status}${stale ? ' · 状態の更新に失敗（表示は古い可能性があります）' : ''}`}
+                tooltip={`${sessionProject} · ${thread.title || 'Codex conversation'} · ${unconfirmed ? '完了' : thread.status}${stale ? ' · 状態の更新に失敗（表示は古い可能性があります）' : ''}`}
                 className={`sidebar-agent-row cursor-pointer ${collapsed ? 'group-data-[collapsible=icon]:p-0!' : ''}`}
                 data-testid={`sidebar-codex-agent-${sessionProject}-${thread.thread_id}`}
               >
@@ -749,7 +750,6 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
                     {unconfirmed ? (
                       <span data-codex-session-ack title="確認済みにする" className="flex shrink-0 cursor-pointer items-center gap-1 rounded">
                         <CodexThreadStatus status={thread.status} />
-                        <span className="text-[10px] font-medium text-amber-600 dark:text-amber-400">未確認</span>
                       </span>
                     ) : <CodexThreadStatus status={thread.status} />}
                     {stale && (
