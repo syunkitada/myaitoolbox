@@ -586,6 +586,30 @@ func (m *codexAppServerManager) updateThreadModel(p *codexAppServerProcess, key 
 	}
 }
 
+func (m *codexAppServerManager) updateThreadReasoningEffort(p *codexAppServerProcess, key codexThreadKey, effort string) {
+	m.threadSubMu.Lock()
+	state := m.threadSubs[codexThreadSubscriptionKey{thread: key, process: p}]
+	m.threadSubMu.Unlock()
+	if state == nil {
+		return
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	var collaborationMode map[string]any
+	if json.Unmarshal(state.collaborationMode, &collaborationMode) != nil {
+		return
+	}
+	settings, ok := collaborationMode["settings"].(map[string]any)
+	if !ok {
+		return
+	}
+	settings["reasoning_effort"] = effort
+	updated, err := json.Marshal(collaborationMode)
+	if err == nil {
+		state.collaborationMode = updated
+	}
+}
+
 func (m *codexAppServerManager) currentCollaborationMode(p *codexAppServerProcess, key codexThreadKey) json.RawMessage {
 	m.threadSubMu.Lock()
 	state := m.threadSubs[codexThreadSubscriptionKey{thread: key, process: p}]
@@ -1282,6 +1306,15 @@ func isCodexApprovalsReviewer(reviewer string) bool {
 	return reviewer == "user" || reviewer == "auto_review" || reviewer == "guardian_subagent"
 }
 
+func isCodexReasoningEffort(effort string) bool {
+	switch effort {
+	case "low", "medium", "high", "xhigh":
+		return true
+	default:
+		return false
+	}
+}
+
 func (m *codexAppServerManager) updateApprovalsReviewerForThread(threadID, reviewer string) {
 	m.threadSubMu.Lock()
 	states := make([]*codexThreadSubscription, 0)
@@ -1900,6 +1933,7 @@ type codexClientMessage struct {
 	Images            []string        `json:"images"`
 	Mode              string          `json:"mode"`
 	Model             string          `json:"model"`
+	ReasoningEffort   string          `json:"reasoning_effort"`
 	Objective         string          `json:"objective"`
 	Status            string          `json:"status"`
 	ApprovalsReviewer string          `json:"approvals_reviewer"`
@@ -2007,6 +2041,30 @@ func (s *Server) handleCodexClientMessageWithResult(ctx context.Context, p *code
 		}
 		s.codexAppServer.updateThreadModel(p, key, model)
 		return map[string]string{"model": model}, nil
+	case "set_reasoning_effort":
+		effort := strings.TrimSpace(request.ReasoningEffort)
+		if !isCodexReasoningEffort(effort) {
+			return nil, errors.New("unsupported Codex reasoning effort")
+		}
+		collaborationMode := s.codexAppServer.currentCollaborationMode(p, key)
+		var mode map[string]any
+		if len(collaborationMode) == 0 || json.Unmarshal(collaborationMode, &mode) != nil {
+			return nil, errors.New("codex collaboration mode is unavailable")
+		}
+		settings, ok := mode["settings"].(map[string]any)
+		if !ok || strings.TrimSpace(fmt.Sprint(settings["model"])) == "" {
+			return nil, errors.New("codex thread model is unavailable")
+		}
+		settings["reasoning_effort"] = effort
+		updatedMode, err := json.Marshal(mode)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := p.request(ctx, "thread/settings/update", map[string]any{"threadId": key.thread, "collaborationMode": json.RawMessage(updatedMode)}); err != nil {
+			return nil, err
+		}
+		s.codexAppServer.updateThreadReasoningEffort(p, key, effort)
+		return map[string]string{"reasoning_effort": effort}, nil
 	case "set_mode":
 		mode := strings.TrimSpace(request.Mode)
 		if mode != "plan" && mode != "default" {

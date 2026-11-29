@@ -474,6 +474,25 @@ describe('CodexChat', () => {
     expect(screen.getByRole('combobox', { name: '承認モード' })).toHaveValue('auto_review')
   })
 
+  it('changes the reasoning effort for the current conversation and follows mode presets', async () => {
+    renderCodexChat()
+    await selectThread()
+    await screen.findByText(/I will update the/)
+    const socket = MockWebSocket.latest
+    await act(async () => socket?.emit({ type: 'ready', collaboration_mode: { mode: 'default', settings: { model: 'gpt-5-codex', reasoning_effort: 'minimal' } }, approvals_reviewer: 'user' }))
+    const effort = screen.getByRole('combobox', { name: 'Reasoning effort' })
+    expect(effort).toHaveValue('minimal')
+    expect(effort).toBeEnabled()
+    expect(within(effort).getByRole('option', { name: '現在値: minimal' })).toBeInTheDocument()
+    fireEvent.change(effort, { target: { value: 'high' } })
+    await waitFor(() => expect(socket?.sent.some((message) => message.includes('"type":"set_reasoning_effort"') && message.includes('"reasoning_effort":"high"'))).toBe(true))
+    const control = JSON.parse(socket?.sent.at(-1) ?? '{}') as { request_id: string }
+    await act(async () => socket?.emit({ type: 'control_response', control: 'set_reasoning_effort', request_id: control.request_id, result: { reasoning_effort: 'high' } }))
+    expect(effort).toHaveValue('high')
+    await act(async () => socket?.emit({ type: 'control_response', control: 'set_mode', request_id: 'mode-1', result: { mode: 'plan', collaboration_mode: { mode: 'plan', settings: { model: 'gpt-5-codex', reasoning_effort: 'xhigh' } } } }))
+    expect(effort).toHaveValue('xhigh')
+  })
+
   it('preserves and displays the Guardian approval reviewer for an existing conversation', async () => {
     renderCodexChat()
     await selectThread()

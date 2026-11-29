@@ -25,6 +25,15 @@ type PendingInitialPrompt = {
   exceedsMessageLimit?: boolean
 }
 type CodexApprovalsReviewer = 'user' | 'auto_review' | 'guardian_subagent'
+type CodexReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh'
+
+function codexReasoningEffort(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function isCodexReasoningEffort(value: string): value is CodexReasoningEffort {
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh'
+}
 
 function codexApprovalsReviewer(value: unknown): CodexApprovalsReviewer {
   return value === 'auto_review' || value === 'guardian_subagent' ? value : 'user'
@@ -803,6 +812,7 @@ export function CodexChat({
   const [collaborationMode, setCollaborationMode] = useState<string | null>(null)
   const [codexModels, setCodexModels] = useState<CodexModel[]>([])
   const [selectedModel, setSelectedModel] = useState('')
+  const [reasoningEffort, setReasoningEffort] = useState('')
   const [modelsLoading, setModelsLoading] = useState(false)
   const [approvalsReviewer, setApprovalsReviewer] = useState<CodexApprovalsReviewer>('guardian_subagent')
   const [planPromptTurnId, setPlanPromptTurnId] = useState<string | null>(null)
@@ -1288,6 +1298,7 @@ export function CodexChat({
         setCollaborationMode(nextMode)
         const model = string(record(record(message.collaboration_mode).settings).model) || thread.model
         setSelectedModel(model)
+        setReasoningEffort(codexReasoningEffort(record(record(message.collaboration_mode).settings).reasoning_effort))
         if (model) {
           setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
           setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
@@ -1368,11 +1379,16 @@ export function CodexChat({
             setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
             setThreads((current) => current.map((entry) => entry.thread_id === thread.thread_id ? { ...entry, model } : entry))
           }
+        } else if (control === 'set_reasoning_effort') {
+          const effort = codexReasoningEffort(result.reasoning_effort)
+          if (effort) setReasoningEffort(effort)
         } else if (control === 'set_mode') {
           const nextMode = string(result.mode) || string(record(result.collaboration_mode).mode) || 'default'
           const model = string(record(record(result.collaboration_mode).settings).model)
+          const effort = codexReasoningEffort(record(record(result.collaboration_mode).settings).reasoning_effort)
           collaborationModeRef.current = nextMode
           setCollaborationMode(nextMode)
+          setReasoningEffort(effort)
           if (model) {
             setSelectedModel(model)
             setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
@@ -1432,10 +1448,13 @@ export function CodexChat({
           const mode = string(record(settings.collaborationMode).mode)
           const model = string(settings.model)
           const reviewer = string(settings.approvalsReviewer)
+          const modeSettings = record(settings.collaborationMode)
+          const effort = codexReasoningEffort(record(modeSettings.settings).reasoning_effort)
           if (mode) {
             collaborationModeRef.current = mode
             setCollaborationMode(mode)
           }
+          if (effort) setReasoningEffort(effort)
           if (model) {
             setSelectedModel(model)
             setSelectedThread((current) => current?.thread_id === thread.thread_id ? { ...current, model } : current)
@@ -1621,6 +1640,10 @@ export function CodexChat({
   const changeModel = useCallback((model: string) => {
     if (model && model !== selectedModel) sendControl('set_model', { model })
   }, [selectedModel, sendControl])
+
+  const changeReasoningEffort = useCallback((effort: CodexReasoningEffort) => {
+    if (effort && effort !== reasoningEffort) sendControl('set_reasoning_effort', { reasoning_effort: effort })
+  }, [reasoningEffort, sendControl])
 
   const changeApprovalsReviewer = useCallback((reviewer: CodexApprovalsReviewer) => {
     sendControl('set_approvals_reviewer', { approvals_reviewer: reviewer })
@@ -2334,6 +2357,25 @@ export function CodexChat({
             {!selectedModel && <option value="" disabled>{modelsLoading ? 'モデル読込中…' : 'モデルなし'}</option>}
             {selectedModel && !codexModels.some((model) => model.model === selectedModel) && <option value={selectedModel}>{selectedModel}</option>}
             {codexModels.map((model) => <option key={model.model} value={model.model} title={model.description}>{model.displayName}</option>)}
+          </select>
+          <label htmlFor="codex-reasoning-effort" className="sr-only">Reasoning effort</label>
+          <select
+            id="codex-reasoning-effort"
+            aria-label="Reasoning effort"
+            value={reasoningEffort}
+            onChange={(event) => {
+              if (isCodexReasoningEffort(event.target.value)) changeReasoningEffort(event.target.value)
+            }}
+            disabled={!connected || controlBusy}
+            className="h-8 w-24 shrink-0 rounded-md border bg-background px-1.5 text-xs"
+            title="次のCodex応答で使うReasoning effortを変更"
+          >
+            {!reasoningEffort && <option value="">effort未設定</option>}
+            {reasoningEffort && !isCodexReasoningEffort(reasoningEffort) && <option value={reasoningEffort}>現在値: {reasoningEffort}</option>}
+            <option value="low">Reasoning: Low</option>
+            <option value="medium">Reasoning: Medium</option>
+            <option value="high">Reasoning: High</option>
+            <option value="xhigh">Reasoning: Extra high</option>
           </select>
           <label htmlFor="codex-approval-reviewer" className="sr-only">承認モード</label>
           <select

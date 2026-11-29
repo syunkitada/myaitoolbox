@@ -916,6 +916,65 @@ func TestHandleCodexClientMessageSetsGuardianApprovalReviewer(t *testing.T) {
 	}
 }
 
+func TestHandleCodexClientMessageSetsReasoningEffortPreservingModeAndModel(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
+	process := &codexAppServerProcess{stdin: writer, done: make(chan struct{}), pending: make(map[string]chan codexRPCResult)}
+	manager := newCodexAppServerManager()
+	key := codexThreadKey{project: "demo", thread: "thread-1"}
+	state := manager.threadSubscription(key, process)
+	state.collaborationMode = json.RawMessage(`{"mode":"plan","settings":{"model":"gpt-5-codex","reasoning_effort":"medium"}}`)
+	server := &Server{codexAppServer: manager}
+	done := make(chan error, 1)
+	go func() {
+		done <- server.handleCodexClientMessage(context.Background(), process, key, codexClientMessage{Type: "set_reasoning_effort", ReasoningEffort: "high"})
+	}()
+	line, err := bufio.NewReader(reader).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params struct {
+			ThreadID          string `json:"threadId"`
+			CollaborationMode struct {
+				Mode     string `json:"mode"`
+				Settings struct {
+					Model  string `json:"model"`
+					Effort string `json:"reasoning_effort"`
+				} `json:"settings"`
+			} `json:"collaborationMode"`
+		} `json:"params"`
+	}
+	if err := json.Unmarshal(line, &request); err != nil {
+		t.Fatal(err)
+	}
+	if request.Method != "thread/settings/update" || request.Params.ThreadID != key.thread || request.Params.CollaborationMode.Mode != "plan" || request.Params.CollaborationMode.Settings.Model != "gpt-5-codex" || request.Params.CollaborationMode.Settings.Effort != "high" {
+		t.Fatalf("unexpected reasoning effort update request: %+v", request)
+	}
+	process.pendingMu.Lock()
+	response := process.pending[normalizeCodexRequestID(request.ID)]
+	process.pendingMu.Unlock()
+	if response == nil {
+		t.Fatal("reasoning effort update was not registered as pending")
+	}
+	response <- codexRPCResult{result: json.RawMessage(`{}`)}
+	if err := <-done; err != nil {
+		t.Fatalf("reasoning effort update failed: %v", err)
+	}
+	if got := manager.currentCollaborationMode(process, key); !strings.Contains(string(got), `"reasoning_effort":"high"`) {
+		t.Fatalf("stored collaboration mode = %s", got)
+	}
+	if err := server.handleCodexClientMessage(context.Background(), process, key, codexClientMessage{Type: "set_reasoning_effort", ReasoningEffort: "invalid"}); err == nil {
+		t.Fatal("invalid reasoning effort was accepted")
+	}
+}
+
 func TestCodexThreadSettingsNotificationDoesNotWaitForSubscriptionLock(t *testing.T) {
 	manager := newCodexAppServerManager()
 	process := &codexAppServerProcess{done: make(chan struct{})}
