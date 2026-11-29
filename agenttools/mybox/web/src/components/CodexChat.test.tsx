@@ -24,8 +24,11 @@ const threads = [{
   model: 'gpt-5-codex',
 }]
 
-function renderCodexChat(onThreadSelected?: (threadId: string | null) => void) {
-  return render(<DialogsProvider><CodexChat project="demo" onThreadSelected={onThreadSelected} /></DialogsProvider>)
+function renderCodexChat(
+  onThreadSelected?: (threadId: string | null) => void,
+  onSessionStatusChange?: (status: string | null) => void,
+) {
+  return render(<DialogsProvider><CodexChat project="demo" onThreadSelected={onThreadSelected} onSessionStatusChange={onSessionStatusChange} /></DialogsProvider>)
 }
 
 async function selectThread(threadId = 'thread-1') {
@@ -112,6 +115,38 @@ describe('CodexChat', () => {
     expect(screen.getByTestId('codex-chat-conversation').querySelector('.markdown-body')).toHaveTextContent('I will update the sidebar.')
     expect(await screen.findByRole('button', { name: 'Codexを停止' })).toBeInTheDocument()
     expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 100 }, 'demo')
+  })
+
+  it('reports the selected conversation status ahead of completed conversations', async () => {
+    const onSessionStatusChange = vi.fn()
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [
+        { ...threads[0], thread_id: 'older-completed', title: 'Older completed', status: 'completed' },
+        threads[0],
+      ],
+      truncated: false,
+    })
+    renderCodexChat(undefined, onSessionStatusChange)
+
+    await selectThread()
+
+    await waitFor(() => expect(onSessionStatusChange).toHaveBeenLastCalledWith('active'))
+  })
+
+  it('keeps another conversation attention state above selected active work', async () => {
+    const onSessionStatusChange = vi.fn()
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [
+        { ...threads[0], thread_id: 'needs-approval', title: 'Needs approval', status: 'waiting_on_approval' },
+        threads[0],
+      ],
+      truncated: false,
+    })
+    renderCodexChat(undefined, onSessionStatusChange)
+
+    await selectThread()
+
+    await waitFor(() => expect(onSessionStatusChange).toHaveBeenLastCalledWith('waiting_on_approval'))
   })
 
   it('shows connection progress and explains a WebSocket failure', async () => {

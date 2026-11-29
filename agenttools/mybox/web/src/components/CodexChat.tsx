@@ -888,7 +888,8 @@ export function CodexChat({
     const statuses = new Map(threads.map((thread) => [thread.thread_id, thread.status] as const))
     if (selectedThread) statuses.set(selectedThread.thread_id, sessionStatus || selectedThread.status)
     const values = [...statuses.values()]
-    for (const kind of ['blocked', 'error', 'input', 'done', 'working', 'idle', 'interrupted', 'unknown'] as const) {
+    // Surface active work and attention states above terminal history entries.
+    for (const kind of ['blocked', 'error', 'input', 'working', 'done', 'idle', 'interrupted', 'unknown'] as const) {
       const representative = values.find((status) => codexThreadStatus(status).kind === kind)
       if (representative) return representative
     }

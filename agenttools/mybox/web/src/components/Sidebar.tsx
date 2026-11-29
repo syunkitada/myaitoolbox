@@ -607,15 +607,22 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
             const projectAgents = projectAgentsFor(herdr, p)
             const herdrWorkspaceStatus = workspaceStatus(p)
             const liveCodexStatus = codexSessionStatus?.project === p ? codexSessionStatus.status : null
-            const combinedExternalStatus = highestPriorityAgentStatus([
+            const externalStatuses = [
               ...(herdrWorkspaceStatus ? [herdrWorkspaceStatus] : []),
               ...codexSessions.map(({ thread }) => thread.status),
               ...(liveCodexStatus ? [liveCodexStatus] : []),
-            ])
-            const status = summarizeAgentStatuses(
+            ]
+            const combinedExternalStatus = highestPriorityAgentStatus(externalStatuses)
+            const summarizedStatus = summarizeAgentStatuses(
               projectAgents,
               combinedExternalStatus === 'unknown' ? null : combinedExternalStatus,
             ).status
+            const hasWorkingStatus = [
+              ...projectAgents.map((agent) => agent.status),
+              ...externalStatuses,
+            ].some((agentStatus) => normalizeAgentStatus(agentStatus) === 'working')
+            // Show ongoing work on the project dot even while a previous completion awaits acknowledgement.
+            const status = summarizedStatus === 'done' && hasWorkingStatus ? 'working' : summarizedStatus
             return (
               <SidebarMenuItem key={p}>
                 <SidebarMenuButton
