@@ -450,6 +450,12 @@ export interface CodexThreadList {
   truncated: boolean
 }
 
+export interface DeleteAllCodexThreadsResponse {
+  ok: boolean
+  deleted_thread_ids: string[]
+  error?: string
+}
+
 export interface CodexActiveSession {
   project: string
   thread: CodexThread
@@ -761,6 +767,9 @@ export const api = {
 
   listCodexThreads: (project?: string) =>
     request<CodexThreadList>('GET', '/api/codex/threads', undefined, project),
+
+  deleteAllCodexThreads: (project?: string) =>
+    request<DeleteAllCodexThreadsResponse>('DELETE', '/api/codex/threads', undefined, project),
 
   listActiveCodexSessions: (since?: number) =>
     request<CodexActiveSessionList>('GET', '/api/codex/active-sessions' + qs({ since })),

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,63 @@ func TestCodexPathWithinProjectCaseInsensitiveFilesystemAlias(t *testing.T) {
 	}
 	if !codexPathWithinProject(projectDir, filepath.Join(caseVariant, "nested")) {
 		t.Fatal("nested path through a case-only alias should be within the project")
+	}
+}
+
+func TestDeleteAllCodexThreadsIncludesArchivedAndBeyondGlobalScanLimit(t *testing.T) {
+	server, app := newTestServer(t)
+	outsideDir := t.TempDir()
+	deletedFile := filepath.Join(t.TempDir(), "deleted-threads.txt")
+	installBulkDeleteFakeCodexAppServer(t, server, app.Project.Path, outsideDir, deletedFile)
+
+	rec := do(t, server, http.MethodDelete, "/api/codex/threads", nil, "X-Project", "test")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bulk Codex delete status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var response struct {
+		OK               bool     `json:"ok"`
+		DeletedThreadIDs []string `json:"deleted_thread_ids"`
+		Error            string   `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if !response.OK || response.Error != "" {
+		t.Fatalf("bulk Codex delete response = %+v", response)
+	}
+	want := []string{"deep-project-thread", "exec-project-thread", "archived-project-thread"}
+	if !reflect.DeepEqual(response.DeletedThreadIDs, want) {
+		t.Fatalf("deleted thread ids = %v, want %v", response.DeletedThreadIDs, want)
+	}
+	deleted, err := os.ReadFile(deletedFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Fields(string(deleted)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("app-server deleted ids = %v, want %v", got, want)
+	}
+}
+
+func TestDeleteAllCodexThreadsReportsPartialFailure(t *testing.T) {
+	server, app := newTestServer(t)
+	deletedFile := filepath.Join(t.TempDir(), "deleted-threads.txt")
+	installBulkDeleteFakeCodexAppServer(t, server, app.Project.Path, t.TempDir(), deletedFile)
+	t.Setenv("MYBOX_TEST_FAIL_DELETE", "archived-project-thread")
+
+	rec := do(t, server, http.MethodDelete, "/api/codex/threads", nil, "X-Project", "test")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bulk Codex delete status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var response struct {
+		OK               bool     `json:"ok"`
+		DeletedThreadIDs []string `json:"deleted_thread_ids"`
+		Error            string   `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.OK || response.Error == "" || !reflect.DeepEqual(response.DeletedThreadIDs, []string{"deep-project-thread", "exec-project-thread"}) {
+		t.Fatalf("partial bulk Codex delete response = %+v", response)
 	}
 }
 
@@ -1106,4 +1164,76 @@ done
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MYBOX_TEST_PROJECT", projectDir)
+}
+
+func installBulkDeleteFakeCodexAppServer(t *testing.T, server *Server, projectDir, outsideDir, deletedFile string) {
+	t.Helper()
+	server.codexAppServer.stdioTransport = true
+	binDir := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "app-server" ] && [ "$2" = "daemon" ]; then
+  if [ "$3" = "version" ]; then
+    printf '%s\n' '{"status":"running","socketPath":"/tmp/codex-test.sock"}'
+  fi
+  exit 0
+fi
+while IFS= read -r line; do
+  request_id=$(printf '%s\n' "$line" | sed -E 's/.*"id":([0-9]+).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"id":%s,"result":{}}\n' "$request_id"
+      ;;
+    *'"method":"thread/list"'*)
+      case "$line" in
+        *'"sourceKinds":["cli","vscode","exec","appServer","subAgent","subAgentReview","subAgentCompact","subAgentThreadSpawn","subAgentOther","unknown"]'*) ;;
+        *) printf '{"id":%s,"error":{"code":-32602,"message":"all source kinds are required"}}\n' "$request_id"; continue ;;
+      esac
+      cursor=$(printf '%s\n' "$line" | sed -n -E 's/.*"cursor":"([^"]+)".*/\1/p')
+      case "$line" in
+        *'"archived":true'*)
+          data="[{\"id\":\"archived-project-thread\",\"cwd\":\"$MYBOX_TEST_PROJECT\",\"preview\":\"archived\"}]"
+          printf '{"id":%s,"result":{"data":%s,"nextCursor":null}}\n' "$request_id" "$data"
+          ;;
+        *)
+          page=0
+          if [ -n "$cursor" ]; then page=${cursor#cursor-}; fi
+          if [ "$page" -lt 50 ]; then
+            data='['
+            index=0
+            while [ "$index" -lt 100 ]; do
+              if [ "$index" -gt 0 ]; then data="$data,"; fi
+              data="$data{\"id\":\"outside-${page}-${index}\",\"cwd\":\"$MYBOX_TEST_OUTSIDE\"}"
+              index=$((index + 1))
+            done
+            data="$data]"
+            next=$((page + 1))
+            printf '{"id":%s,"result":{"data":%s,"nextCursor":"cursor-%s"}}\n' "$request_id" "$data" "$next"
+          else
+            data="[{\"id\":\"deep-project-thread\",\"cwd\":\"$MYBOX_TEST_PROJECT\",\"preview\":\"old project session\"},{\"id\":\"exec-project-thread\",\"cwd\":\"$MYBOX_TEST_PROJECT\",\"source\":\"exec\",\"preview\":\"non-interactive session\"},{\"id\":\"project-child-thread\",\"parentThreadId\":\"deep-project-thread\",\"cwd\":\"$MYBOX_TEST_PROJECT\",\"preview\":\"child\"},{\"id\":\"outside-project-thread\",\"cwd\":\"$MYBOX_TEST_OUTSIDE\",\"preview\":\"other project\"}]"
+            printf '{"id":%s,"result":{"data":%s,"nextCursor":null}}\n' "$request_id" "$data"
+          fi
+          ;;
+      esac
+      ;;
+    *'"method":"thread/delete"'*)
+      thread_id=$(printf '%s\n' "$line" | sed -E 's/.*"threadId":"([^"]+)".*/\1/')
+      if [ "$thread_id" = "$MYBOX_TEST_FAIL_DELETE" ]; then
+        printf '{"id":%s,"error":{"code":-32000,"message":"delete failed"}}\n' "$request_id"
+      else
+        printf '%s\n' "$thread_id" >> "$MYBOX_TEST_DELETED_FILE"
+        printf '{"id":%s,"result":{}}\n' "$request_id"
+      fi
+      ;;
+  esac
+done
+`
+	codexPath := filepath.Join(binDir, "codex")
+	if err := os.WriteFile(codexPath, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MYBOX_TEST_PROJECT", projectDir)
+	t.Setenv("MYBOX_TEST_OUTSIDE", outsideDir)
+	t.Setenv("MYBOX_TEST_DELETED_FILE", deletedFile)
+	t.Setenv("MYBOX_TEST_FAIL_DELETE", "")
 }

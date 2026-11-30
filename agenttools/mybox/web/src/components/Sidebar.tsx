@@ -4,6 +4,7 @@ import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDriv
 import { api, CodexActiveSession, Meta, Stats } from '../api/client'
 import { clearProject, dirName, encodePath, getProject, projectUrlFor, setProject } from '../utils/routes'
 import type { HerdrAgent, HerdrOverview, ProjectGitStatus } from '../api/client'
+import { CODEX_SESSIONS_DELETED_EVENT, type CodexSessionsDeletedDetail } from '../lib/codex-session-events'
 import { hasTaskFile, taskDirectoryForFilePath, taskFilePathForAgent } from '../utils/herdr-file-agent'
 import { statusDotClass } from './herdr-status'
 import {
@@ -119,6 +120,7 @@ function useActiveCodexSessions(projects: string[]): {
     return stale ? sidebarState.active.map(codexSessionKey) : []
   })
   const sidebarStateRef = useRef(sidebarState)
+  const deletedSessionKeysRef = useRef(new Set<string>())
   const projectKey = projects.join('\0')
 
   const updateSidebarState = useCallback((update: (current: CodexSidebarState) => CodexSidebarState) => {
@@ -144,6 +146,24 @@ function useActiveCodexSessions(projects: string[]): {
   }, [updateSidebarState])
 
   useEffect(() => {
+    const handleDeleted = (event: Event) => {
+      const { project, threadIds } = (event as CustomEvent<CodexSessionsDeletedDetail>).detail ?? {}
+      if (!project || !Array.isArray(threadIds)) return
+      const deletedKeys = new Set(threadIds.map((threadId) => `${project}\0${threadId}`))
+      deletedKeys.forEach((key) => deletedSessionKeysRef.current.add(key))
+      setStaleSessionKeys((current) => current.filter((key) => !deletedKeys.has(key)))
+      updateSidebarState((current) => ({
+        ...current,
+        active: current.active.filter((session) => !deletedKeys.has(codexSessionKey(session))),
+        pending: current.pending.filter((session) => !deletedKeys.has(codexSessionKey(session))),
+        acknowledged: current.acknowledged.filter((session) => !deletedKeys.has(codexSessionKey(session))),
+      }))
+    }
+    window.addEventListener(CODEX_SESSIONS_DELETED_EVENT, handleDeleted)
+    return () => window.removeEventListener(CODEX_SESSIONS_DELETED_EVENT, handleDeleted)
+  }, [updateSidebarState])
+
+  useEffect(() => {
     const projectNames = projectKey ? projectKey.split('\0') : []
     let cancelled = false
     let loading = false
@@ -159,7 +179,9 @@ function useActiveCodexSessions(projects: string[]): {
         const since = Math.max(0, (current.lastPolledAt || requestStartedAt) - 2)
         const result = await api.listActiveCodexSessions(since)
         if (cancelled) return
-        const sessions = result.sessions
+        const sessions = result.sessions.filter(({ project, thread }) =>
+          !deletedSessionKeysRef.current.has(`${project}\0${thread.thread_id}`),
+        )
         const active = sessions.filter(({ thread }) => isActiveCodexSession(thread.status))
         const activeKeys = new Set(active.map(codexSessionKey))
         const returnedKeys = new Set(sessions.map(codexSessionKey))

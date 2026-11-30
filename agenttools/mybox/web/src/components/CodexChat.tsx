@@ -7,6 +7,7 @@ import { Markdown } from './Markdown'
 import { DiffView } from './DiffView'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './ui/sheet'
 import { cn } from '@/lib/utils'
+import { dispatchCodexSessionsDeleted } from '../lib/codex-session-events'
 import { useDialogs } from './AppDialogs'
 
 type JsonObject = Record<string, unknown>
@@ -126,6 +127,15 @@ function writeCodexNotificationsEnabled(enabled: boolean): void {
 
 function codexDelegatedSessionStorageKey(project: string, threadId: string): string {
   return `${CODEX_DELEGATED_SESSION_STORAGE_PREFIX}${encodeURIComponent(project)}:${encodeURIComponent(threadId)}`
+}
+
+function clearCodexThreadStorage(project: string, threadId: string): void {
+  try {
+    window.localStorage.removeItem(codexDelegatedSessionStorageKey(project, threadId))
+    window.localStorage.removeItem(dismissedPlanPromptStorageKey(project, threadId))
+  } catch {
+    // Deleted sessions remain usable even when browser storage cannot be cleared.
+  }
 }
 
 function isCodexSessionDelegated(project: string, threadId: string): boolean {
@@ -800,6 +810,7 @@ export function CodexChat({
   const [creating, setCreating] = useState(false)
   const [renamingThread, setRenamingThread] = useState(false)
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null)
+  const [deletingAllThreads, setDeletingAllThreads] = useState(false)
   const [conversationUnavailable, setConversationUnavailable] = useState(false)
   const [sending, setSending] = useState(false)
   const [socketConnecting, setSocketConnecting] = useState(false)
@@ -1816,6 +1827,8 @@ export function CodexChat({
     setError(null)
     try {
       await api.deleteCodexThread(thread.thread_id, project)
+      clearCodexThreadStorage(project, thread.thread_id)
+      dispatchCodexSessionsDeleted(project, [thread.thread_id])
       removeDeletedThread(thread.thread_id)
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : String(deleteError))
@@ -1823,6 +1836,33 @@ export function CodexChat({
       setDeletingThreadId(null)
     }
   }, [confirm, deletingThreadId, project, removeDeletedThread])
+
+  const deleteAllThreads = useCallback(async () => {
+    if (deletingAllThreads || deletingThreadId !== null || creating) return
+    const accepted = await confirm(
+      'このプロジェクトのCodex会話をすべて完全に削除しますか？\nアーカイブ済みと派生会話も対象です。この操作は取り消せません。',
+    )
+    if (!accepted) return
+    setDeletingAllThreads(true)
+    setError(null)
+    const deletedThreadIds: string[] = []
+    try {
+      const result = await api.deleteAllCodexThreads(project)
+      deletedThreadIds.push(...result.deleted_thread_ids)
+      for (const threadId of deletedThreadIds) {
+        clearCodexThreadStorage(project, threadId)
+      }
+      if (result.ok) setThreads([])
+      else setError(`${deletedThreadIds.length}件を削除した後、一括削除に失敗しました: ${result.error || '不明なエラー'}`)
+    } catch (deleteError) {
+      const message = deleteError instanceof Error ? deleteError.message : String(deleteError)
+      setError(`一括削除に失敗しました: ${message}`)
+    } finally {
+      setDeletingAllThreads(false)
+      dispatchCodexSessionsDeleted(project, deletedThreadIds)
+      await loadThreads(true)
+    }
+  }, [confirm, creating, deletingAllThreads, deletingThreadId, loadThreads, project])
 
   const compactThread = useCallback(() => {
     const socket = socketRef.current
@@ -2078,11 +2118,23 @@ export function CodexChat({
           >
             {codexNotificationsEnabled ? <Bell /> : <BellOff />}
           </Button>
-          <Button size="xs" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating} aria-label="新しいCodex会話">
+          <Button size="xs" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating || deletingAllThreads} aria-label="新しいCodex会話">
             {creating ? <Loader2 className="mr-1 size-3 animate-spin" /> : <MessageSquarePlus className="mr-1 size-3" />}
             新規
           </Button>
-          <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => void loadThreads()} disabled={listLoading} aria-label="会話履歴を更新">
+          <Button
+            size="xs"
+            variant="ghost"
+            className="shrink-0 cursor-pointer text-destructive hover:text-destructive"
+            onClick={() => void deleteAllThreads()}
+            disabled={listLoading || creating || deletingThreadId !== null || deletingAllThreads}
+            aria-label="プロジェクトのCodex会話をすべて削除"
+            title="アーカイブ済みを含む、このプロジェクトのCodex会話をすべて完全に削除"
+          >
+            {deletingAllThreads ? <Loader2 className="animate-spin" /> : <Trash2 />}
+            {deletingAllThreads ? '削除中…' : '全削除'}
+          </Button>
+          <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => void loadThreads()} disabled={listLoading || deletingAllThreads} aria-label="会話履歴を更新">
             <Loader2 className={cn('size-3.5', listLoading && 'animate-spin')} />
           </Button>
         </div>
@@ -2115,7 +2167,7 @@ export function CodexChat({
                     variant="ghost"
                     className="my-1 mr-1 shrink-0 cursor-pointer self-start text-muted-foreground opacity-70 hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
                     onClick={() => void deleteThread(thread)}
-                    disabled={deletingThreadId !== null}
+                    disabled={deletingThreadId !== null || deletingAllThreads}
                     aria-label={`会話を削除: ${thread.title || 'New Codex conversation'}`}
                     title="Codex会話を完全に削除"
                   >

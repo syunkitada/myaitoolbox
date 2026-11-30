@@ -8,8 +8,10 @@ vi.mock('../api/client', () => ({
   api: {
     listProjects: vi.fn(),
     listCodexThreads: vi.fn(),
+    deleteAllCodexThreads: vi.fn(),
     createCodexThread: vi.fn(),
     getCodexThreadHistory: vi.fn(),
+    deleteCodexThread: vi.fn(),
     getCodexDiagnostics: vi.fn(),
   },
 }))
@@ -103,6 +105,8 @@ describe('CodexChat', () => {
       next_cursor: null,
     })
     vi.mocked(api.getCodexDiagnostics).mockResolvedValue({ skills: [] } as never)
+    vi.mocked(api.deleteCodexThread).mockResolvedValue({ ok: true })
+    vi.mocked(api.deleteAllCodexThreads).mockResolvedValue({ ok: true, deleted_thread_ids: [] })
     vi.stubGlobal('WebSocket', MockWebSocket)
   })
 
@@ -120,6 +124,49 @@ describe('CodexChat', () => {
     expect(screen.getByTestId('codex-chat-conversation').querySelector('.markdown-body')).toHaveTextContent('I will update the sidebar.')
     expect(await screen.findByRole('button', { name: 'Codexを停止' })).toBeInTheDocument()
     expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 100 }, 'demo')
+  })
+
+  it('offers project-wide deletion when the visible list is empty and includes archived sessions', async () => {
+    vi.mocked(api.listCodexThreads)
+      .mockResolvedValueOnce({ threads: [], truncated: true })
+      .mockResolvedValueOnce({ threads: [], truncated: true })
+    vi.mocked(api.deleteAllCodexThreads).mockResolvedValue({
+      ok: true,
+      deleted_thread_ids: ['older-thread', 'archived-thread'],
+    })
+    localStorage.setItem('mybox.codex.delegated-session.v1:demo:older-thread', 'true')
+    localStorage.setItem('mybox.codex.dismissed-plan-prompt.v1:demo:older-thread', 'turn-1')
+    renderCodexChat()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'プロジェクトのCodex会話をすべて削除' }))
+    expect(await screen.findByTestId('app-dialog')).toHaveTextContent('このプロジェクトのCodex会話をすべて完全に削除しますか？')
+    expect(screen.getByTestId('app-dialog')).toHaveTextContent('アーカイブ済みと派生会話も対象です')
+    fireEvent.click(screen.getByTestId('app-dialog-ok'))
+
+    await waitFor(() => expect(api.deleteAllCodexThreads).toHaveBeenCalledWith('demo'))
+    expect(localStorage.getItem('mybox.codex.delegated-session.v1:demo:older-thread')).toBeNull()
+    expect(localStorage.getItem('mybox.codex.dismissed-plan-prompt.v1:demo:older-thread')).toBeNull()
+    await waitFor(() => expect(screen.getByText('Codexの会話履歴はありません。新しい会話を始められます。')).toBeInTheDocument())
+  })
+
+  it('reports a partial server-side deletion and clears state for deleted sessions', async () => {
+    vi.mocked(api.listCodexThreads)
+      .mockResolvedValueOnce({ threads, truncated: false })
+      .mockResolvedValueOnce({ threads: [], truncated: false })
+    vi.mocked(api.deleteAllCodexThreads).mockResolvedValue({
+      ok: false,
+      deleted_thread_ids: ['thread-1'],
+      error: 'delete failed',
+    })
+    localStorage.setItem('mybox.codex.delegated-session.v1:demo:thread-1', 'true')
+    renderCodexChat()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'プロジェクトのCodex会話をすべて削除' }))
+    fireEvent.click(await screen.findByTestId('app-dialog-ok'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('1件を削除した後、一括削除に失敗しました: delete failed')
+    expect(localStorage.getItem('mybox.codex.delegated-session.v1:demo:thread-1')).toBeNull()
+    expect(api.deleteAllCodexThreads).toHaveBeenCalledWith('demo')
   })
 
   it('reports the selected conversation status ahead of completed conversations', async () => {

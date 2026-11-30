@@ -1057,6 +1057,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CodexThreadList"
+    delete:
+      operationId: deleteAllCodexThreads
+      summary: Permanently delete all Codex conversations for the current project
+      responses:
+        "200":
+          description: Bulk deletion result, including any conversations deleted before a partial failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeleteAllCodexThreadsResponse"
     post:
       operationId: createCodexThread
       summary: Start a Codex conversation for the current project
@@ -2125,6 +2135,18 @@ components:
             $ref: "#/components/schemas/CodexThread"
         truncated:
           type: boolean
+    DeleteAllCodexThreadsResponse:
+      type: object
+      required: [ok, deleted_thread_ids]
+      properties:
+        ok:
+          type: boolean
+        deleted_thread_ids:
+          type: array
+          items:
+            type: string
+        error:
+          type: string
     CodexActiveSession:
       type: object
       required: [project, thread]

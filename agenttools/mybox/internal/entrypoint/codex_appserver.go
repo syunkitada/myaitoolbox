@@ -28,6 +28,7 @@ import (
 
 const (
 	codexAppServerRequestTimeout        = 45 * time.Second
+	codexAppServerBulkDeleteTimeout     = 10 * time.Minute
 	codexAppServerStartTimeout          = 30 * time.Second
 	codexAppServerMaxLine               = 32 << 20
 	codexAppServerMaxGoal               = 10000
@@ -1524,6 +1525,58 @@ func (s *Server) ListCodexThreads(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, http.StatusOK, api.CodexThreadList{Threads: threads, Truncated: truncated})
 }
 
+func (s *Server) DeleteAllCodexThreads(w http.ResponseWriter, r *http.Request) {
+	app, err := s.getApp(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	p, err := s.codexAppServer.ensure(r.Context(), app.Project.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), codexAppServerBulkDeleteTimeout)
+	defer cancel()
+	threadIDs, err := listAllCodexProjectThreadIDs(ctx, p, app.Project.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	seen := make(map[string]struct{}, len(threadIDs))
+	for _, id := range threadIDs {
+		seen[id] = struct{}{}
+	}
+	for _, thread := range s.codexAppServer.unmaterializedThreads(p, app.Project.Name) {
+		if strings.TrimSpace(thread.ID) == "" || thread.ParentThreadID != nil || !codexPathWithinProject(app.Project.Path, thread.CWD) {
+			continue
+		}
+		if _, exists := seen[thread.ID]; exists {
+			continue
+		}
+		threadIDs = append(threadIDs, thread.ID)
+		seen[thread.ID] = struct{}{}
+	}
+
+	deletedThreadIDs := make([]string, 0, len(threadIDs))
+	for _, id := range threadIDs {
+		if _, err := p.request(ctx, "thread/delete", map[string]string{"threadId": id}); err != nil {
+			message := err.Error()
+			writeJSONResponse(w, http.StatusOK, api.DeleteAllCodexThreadsResponse{
+				Ok:               false,
+				DeletedThreadIds: deletedThreadIDs,
+				Error:            &message,
+			})
+			return
+		}
+		deletedThreadIDs = append(deletedThreadIDs, id)
+	}
+	writeJSONResponse(w, http.StatusOK, api.DeleteAllCodexThreadsResponse{
+		Ok:               true,
+		DeletedThreadIds: deletedThreadIDs,
+	})
+}
+
 func mergeStartedCodexThreads(threads []api.CodexThread, started []codexThreadRecord) []api.CodexThread {
 	seen := make(map[string]struct{}, len(threads)+len(started))
 	for _, thread := range threads {
@@ -2243,6 +2296,57 @@ func listCodexProjectThreads(ctx context.Context, p *codexAppServerProcess, proj
 		}
 		cursor = *page.NextCursor
 	}
+}
+
+func listAllCodexProjectThreadIDs(ctx context.Context, p *codexAppServerProcess, projectDir string) ([]string, error) {
+	threadIDs := make([]string, 0)
+	seenIDs := make(map[string]struct{})
+	for _, archived := range []bool{false, true} {
+		cursor := ""
+		seenCursors := make(map[string]struct{})
+		for {
+			params := map[string]any{
+				"limit": codexThreadPageSize, "sortKey": "updated_at", "sortDirection": "desc", "archived": archived,
+				"sourceKinds": []string{
+					"cli", "vscode", "exec", "appServer", "subAgent", "subAgentReview",
+					"subAgentCompact", "subAgentThreadSpawn", "subAgentOther", "unknown",
+				},
+			}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+			result, err := p.request(ctx, "thread/list", params)
+			if err != nil {
+				return nil, err
+			}
+			var page struct {
+				Data       []codexThreadRecord `json:"data"`
+				NextCursor *string             `json:"nextCursor"`
+			}
+			if err := json.Unmarshal(result, &page); err != nil {
+				return nil, errors.New("codex app-server returned invalid thread list")
+			}
+			for _, thread := range page.Data {
+				if strings.TrimSpace(thread.ID) == "" || thread.ParentThreadID != nil || !codexPathWithinProject(projectDir, thread.CWD) {
+					continue
+				}
+				if _, exists := seenIDs[thread.ID]; exists {
+					continue
+				}
+				threadIDs = append(threadIDs, thread.ID)
+				seenIDs[thread.ID] = struct{}{}
+			}
+			if page.NextCursor == nil || *page.NextCursor == "" {
+				break
+			}
+			if _, exists := seenCursors[*page.NextCursor]; exists || *page.NextCursor == cursor {
+				return nil, errors.New("codex app-server returned a repeated thread list cursor")
+			}
+			seenCursors[*page.NextCursor] = struct{}{}
+			cursor = *page.NextCursor
+		}
+	}
+	return threadIDs, nil
 }
 
 func (m *codexAppServerManager) threadBelongsToProject(ctx context.Context, p *codexAppServerProcess, project, projectDir, threadID string) (bool, error) {

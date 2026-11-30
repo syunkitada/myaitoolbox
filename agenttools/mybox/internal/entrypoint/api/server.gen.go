@@ -30,6 +30,9 @@ type ServerInterface interface {
 	// GetCodexSkillFiles List files in a discovered Codex skill directory
 	// (GET /api/codex/diagnostics/skill-files)
 	GetCodexSkillFiles(w http.ResponseWriter, r *http.Request, params GetCodexSkillFilesParams)
+	// DeleteAllCodexThreads Permanently delete all Codex conversations for the current project
+	// (DELETE /api/codex/threads)
+	DeleteAllCodexThreads(w http.ResponseWriter, r *http.Request)
 	// ListCodexThreads List Codex conversations for the current project
 	// (GET /api/codex/threads)
 	ListCodexThreads(w http.ResponseWriter, r *http.Request)
@@ -461,6 +464,20 @@ func (siw *ServerInterfaceWrapper) GetCodexSkillFiles(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCodexSkillFiles(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAllCodexThreads operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAllCodexThreads(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAllCodexThreads(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1606,6 +1623,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/herdr/overview", wrapper.GetHerdrOverview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/diagnostics", wrapper.GetCodexDiagnostics)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/codex/threads", wrapper.DeleteAllCodexThreads)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/threads", wrapper.ListCodexThreads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/codex/threads", wrapper.CreateCodexThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/active-sessions", wrapper.ListCodexActiveSessions)

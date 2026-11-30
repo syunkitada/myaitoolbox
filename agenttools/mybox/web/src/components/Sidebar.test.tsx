@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { BrowserRouter, MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { dispatchCodexSessionsDeleted } from '../lib/codex-session-events'
 import { AppSidebar } from './Sidebar'
 import { SidebarProvider } from './ui/sidebar'
 
@@ -182,6 +183,42 @@ describe('AppSidebar agent navigation', () => {
     )
 
     expect(await screen.findByRole('img', { name: 'Project AI status blocked' })).toBeInTheDocument()
+  })
+
+  it('removes deleted Codex sessions from the persisted sidebar state', async () => {
+    mocks.listActiveCodexSessions.mockResolvedValue({
+      sessions: [{
+        project: 'demo',
+        thread: {
+          thread_id: 'to-delete',
+          title: 'Deleted conversation',
+          preview: '',
+          created_at: 1,
+          updated_at: 1,
+          status: 'waiting_on_approval',
+          model: '',
+        },
+      }],
+      truncated: false,
+    })
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={meta} project="demo" herdr={herdr} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByTestId('sidebar-codex-agent-demo-to-delete')).toBeInTheDocument()
+    dispatchCodexSessionsDeleted('demo', ['to-delete'])
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('sidebar-codex-agent-demo-to-delete')).not.toBeInTheDocument()
+      const state = JSON.parse(window.localStorage.getItem('mybox.codex.sidebar-sessions.v1') ?? '{}')
+      expect(state.active).toHaveLength(0)
+      expect(state.pending).toHaveLength(0)
+      expect(state.acknowledged).toHaveLength(0)
+    })
   })
 
   it('uses the live Codex panel status before the session list refreshes', async () => {

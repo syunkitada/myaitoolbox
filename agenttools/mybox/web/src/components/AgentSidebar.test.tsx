@@ -269,7 +269,7 @@ describe('AgentSidebar', () => {
 
     await waitFor(() => expect(api.createCodexThread).toHaveBeenCalledWith('demo'))
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
-    expect(screen.getByTestId('route-search')).toHaveTextContent('codex_thread=new-thread')
+    await waitFor(() => expect(screen.getByTestId('route-search')).toHaveTextContent('codex_thread=new-thread'))
     expect(api.createCodexThread).toHaveBeenCalledTimes(1)
   })
 

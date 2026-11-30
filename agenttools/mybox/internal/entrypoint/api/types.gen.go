@@ -321,6 +321,13 @@ type CreateTaskRequest struct {
 	Tags   *[]string   `json:"tags,omitempty"`
 }
 
+// DeleteAllCodexThreadsResponse defines model for DeleteAllCodexThreadsResponse.
+type DeleteAllCodexThreadsResponse struct {
+	DeletedThreadIds []string `json:"deleted_thread_ids"`
+	Error            *string  `json:"error,omitempty"`
+	Ok               bool     `json:"ok"`
+}
+
 // Favorite defines model for Favorite.
 type Favorite struct {
 	// Path Path relative to the project root
