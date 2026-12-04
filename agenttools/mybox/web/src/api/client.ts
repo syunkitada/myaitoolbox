@@ -274,6 +274,27 @@ export interface GitBranchesResult {
   branches: GitBranch[]
 }
 
+export interface GitWorktree {
+  path: string
+  head: string
+  branch: string
+  detached: boolean
+  bare: boolean
+  current: boolean
+  main: boolean
+  exists: boolean
+  dirty: boolean
+  locked: boolean
+  prunable: boolean
+  project_name: string
+}
+
+export interface CreateGitWorktreeRequest {
+  path: string
+  branch: string
+  start_point?: string
+}
+
 export interface HerdrWorkspace {
   workspace_id: string
   label: string
@@ -1020,6 +1041,11 @@ export const api = {
     request<GitCommitDiff>('GET', '/api/git/main-diff' + qs({ path: scope, base })),
   getGitBranches: (scope?: string) =>
     request<GitBranchesResult>('GET', '/api/git/branches' + qs({ path: scope })),
+  getGitWorktrees: () => request<GitWorktree[]>('GET', '/api/git/worktrees'),
+  createGitWorktree: (req: CreateGitWorktreeRequest) =>
+    request<GitWorktree>('POST', '/api/git/worktrees', req),
+  deleteGitWorktree: (path: string, force = false) =>
+    request<void>('DELETE', '/api/git/worktrees', { path, force }),
   gitCheckout: (scope: string | undefined, branch: string, create?: boolean, startPoint?: string) =>
     request<GitResult>('POST', '/api/git/checkout' + qs({ path: scope }), {
       branch,

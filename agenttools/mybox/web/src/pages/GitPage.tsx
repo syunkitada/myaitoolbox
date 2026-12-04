@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowDownToLine,
@@ -9,6 +10,7 @@ import {
   ChevronDown,
   CloudDownload,
   GitBranch,
+  GitFork,
   History,
   PanelLeftClose,
   PanelLeftOpen,
@@ -24,15 +26,17 @@ import { Button } from '../components/ui/button'
 import { Textarea } from '../components/ui/textarea'
 import { Input } from '../components/ui/input'
 import { Card, CardContent } from '../components/ui/card'
-import { Sheet, SheetContent } from '../components/ui/sheet'
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '../components/ui/sheet'
 import { DiffView } from '../components/DiffView'
 import { CommitDiffView } from '../components/CommitDiffView'
+import { GitWorktreesPanel } from '../components/GitWorktreesPanel'
 import MonacoEditor from '../components/MonacoEditor'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { MAX_RESIZABLE_WIDTH, MIN_RESIZABLE_WIDTH, useResizableWidth } from '@/hooks/use-resizable-width'
 import { useDialogs } from '../components/AppDialogs'
 import { cn } from '@/lib/utils'
 import type { LinkPathItem } from '../utils/markdown-link-completions'
+import { projectUrlFor } from '../utils/routes'
 
 const EXPLORER_STORAGE_KEY = 'git_explorer_open'
 const EXPLORER_WIDTH_STORAGE_KEY = 'mybox_git_explorer_width'
@@ -768,6 +772,8 @@ function BranchSwitcher({
 
 export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps) {
   const { confirm, prompt } = useDialogs()
+  const navigate = useNavigate()
+  const [worktreesOpen, setWorktreesOpen] = useState(false)
   const [detail, setDetail] = useState<GitDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -1388,6 +1394,33 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
               <div className="knowledge-files min-h-0 min-w-0 flex-1 overflow-y-auto">
                 <div className="page-header note-toolbar sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 border-b bg-card/95 py-2 backdrop-blur">
                   <div className="actions flex flex-wrap items-center gap-1.5">
+                    {!embedded && !scope && (
+                      <Sheet open={worktreesOpen} onOpenChange={setWorktreesOpen}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setWorktreesOpen(true)}
+                          aria-label="Manage worktrees"
+                          data-testid="git-worktrees-open"
+                        >
+                          <GitFork />
+                          Worktrees
+                        </Button>
+                        <SheetContent className="w-[min(92vw,50rem)] gap-0 p-0 sm:max-w-2xl">
+                          <SheetHeader className="border-b pr-12">
+                            <SheetTitle>Git worktrees</SheetTitle>
+                            <SheetDescription>Review agent workspaces, inspect their changes, or clean up finished work.</SheetDescription>
+                          </SheetHeader>
+                          <GitWorktreesPanel
+                            refreshMeta={refreshMeta}
+                            onOpenProject={(projectName, tab) => {
+                              setWorktreesOpen(false)
+                              navigate(projectUrlFor(projectName, tab === 'git' ? '/git' : '/dashboard/files'))
+                            }}
+                          />
+                        </SheetContent>
+                      </Sheet>
+                    )}
                     <Button
                       variant="ghost"
                       size="sm"

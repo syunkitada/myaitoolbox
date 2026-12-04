@@ -5,6 +5,10 @@ import { ApiError, api, type GitDetail } from '../api/client'
 import { DialogsProvider } from '../components/AppDialogs'
 import { GitWorkspace } from './GitPage'
 
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router-dom')>()
+  return { ...actual, useNavigate: () => vi.fn() }
+})
 vi.mock('../components/MonacoEditor', () => ({ default: () => null }))
 vi.mock('../hooks/use-mobile', () => ({ useIsMobile: () => false }))
 

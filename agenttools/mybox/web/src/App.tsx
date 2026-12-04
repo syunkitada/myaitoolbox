@@ -398,7 +398,7 @@ export default function App() {
           onOpenAgentPane={handleOpenAgentPane}
           refresh={herdr.refresh}
           onFocusChange={handleAgentSidebarFocusChange}
-          onFilePathClick={(filePath, line) => navigate(`${projectUrl(`/dashboard/files/${encodePath(filePath)}`)}${line ? `?line=${line}` : ''}`)}
+          onFilePathClick={(filePath, line, targetProject) => navigate(`${projectUrlFor(targetProject ?? project, `/dashboard/files/${encodePath(filePath)}`)}${line ? `?line=${line}` : ''}`)}
         />
       )}
         </SidebarProvider>

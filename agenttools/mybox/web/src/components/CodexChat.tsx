@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { ArrowLeft, Bell, BellOff, Check, ChevronDown, CirclePause, CircleX, Keyboard, Loader2, MessageCircleQuestion, MessageSquarePlus, Pencil, RefreshCw, Send, Square, Trash2, X } from 'lucide-react'
-import { api, type CodexSkill, type CodexThread } from '../api/client'
+import { api, type CodexSkill, type CodexThread, type Project } from '../api/client'
 import { codexThreadWsUrl, encodePath, getBasePath, projectUrlFor } from '../utils/routes'
 import { Button } from './ui/button'
 import { Markdown } from './Markdown'
@@ -294,7 +294,81 @@ function stripCodexFileLineSuffix(path: string): string {
   return path.replace(/(?::|%3A)\d+(?:(?::|%3A)\d+)?$/i, '')
 }
 
-function codexFileLinkPath(href: string, project: string, projectRoot: string): string | null {
+type CodexFileLinkTarget = { project: string; path: string }
+
+function stripCodexBasePath(pathname: string): string {
+  const base = getBasePath()
+  return base && (pathname === base || pathname.startsWith(`${base}/`)) ? pathname.slice(base.length) || '/' : pathname
+}
+
+function codexFileLinkAbsolutePath(href: string): string | null {
+  const trimmed = href.trim()
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return null
+  let rawPath = stripCodexFileLineSuffix(trimmed.split(/[?#]/, 1)[0])
+  let absolute = false
+  if (/^(?:file|vscode|vscode-insiders|https?):/i.test(trimmed)) {
+    let url: URL
+    try {
+      url = new URL(trimmed)
+    } catch {
+      return null
+    }
+    const isFileURL = url.protocol === 'file:' && (url.hostname === '' || url.hostname === 'localhost')
+    const isEditorURL = (url.protocol === 'vscode:' || url.protocol === 'vscode-insiders:') && url.hostname === 'file'
+    const isLocalAppURL = (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === window.location.origin
+    if (!isFileURL && !isEditorURL && !isLocalAppURL) return null
+    rawPath = stripCodexFileLineSuffix(url.pathname)
+    absolute = !isLocalAppURL
+    if (isLocalAppURL) {
+      rawPath = stripCodexBasePath(rawPath)
+      if (rawPath.startsWith('/projects/')) return null
+      absolute = true
+    }
+  } else if (/^https?:/i.test(trimmed) || /^[a-z][a-z\d+.-]*:/i.test(trimmed)) {
+    return null
+  } else if (trimmed.startsWith('/')) {
+    let url: URL
+    try {
+      url = new URL(trimmed, window.location.origin)
+    } catch {
+      return null
+    }
+    rawPath = stripCodexFileLineSuffix(stripCodexBasePath(url.pathname))
+    if (rawPath.startsWith('/projects/')) return null
+    absolute = true
+  }
+  if (!absolute) return null
+  const decoded = decodePathSegments(rawPath)
+  return decoded === null ? null : normalizeAbsolutePath(`/${decoded}`)
+}
+
+function codexProjectFileTargetForAbsolutePath(path: string, projects: Project[]): CodexFileLinkTarget | null {
+  const target = normalizeAbsolutePath(path)
+  if (!target) return null
+  const matches = projects.flatMap((candidate) => {
+    const root = normalizeAbsolutePath(candidate.path)
+    if (!root || target === root || !target.startsWith(`${root}/`)) return []
+    return [{ project: candidate.name, path: target.slice(root.length + 1), root }]
+  }).sort((a, b) => b.root.length - a.root.length)
+  const match = matches[0]
+  return match ? { project: match.project, path: match.path } : null
+}
+
+function codexProjectFileRouteTarget(pathname: string, projects: Project[]): CodexFileLinkTarget | null {
+  const match = pathname.match(/^\/projects\/([^/]+)\/dashboard\/files\/(.+)$/)
+  if (!match) return null
+  let projectName: string
+  try {
+    projectName = decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
+  const targetProject = projects.find((candidate) => candidate.name === projectName)
+  const path = decodePathSegments(match[2])
+  return targetProject && path ? { project: targetProject.name, path } : null
+}
+
+function codexFileLinkTarget(href: string, project: string, projects: Project[]): CodexFileLinkTarget | null {
   const trimmed = href.trim()
   if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) return null
 
@@ -314,10 +388,9 @@ function codexFileLinkPath(href: string, project: string, projectRoot: string): 
     rawPath = stripCodexFileLineSuffix(url.pathname)
     absolute = !isLocalAppURL
     if (isLocalAppURL) {
-      const base = getBasePath()
-      const pathname = base && rawPath.startsWith(base) ? rawPath.slice(base.length) : rawPath
-      const routePrefix = `/projects/${encodeURIComponent(project)}/dashboard/files/`
-      if (pathname.startsWith(routePrefix)) return decodePathSegments(stripCodexFileLineSuffix(pathname.slice(routePrefix.length))) || null
+      const pathname = stripCodexBasePath(rawPath)
+      const routeTarget = codexProjectFileRouteTarget(pathname, projects)
+      if (routeTarget) return routeTarget
       rawPath = stripCodexFileLineSuffix(pathname)
       absolute = true
     }
@@ -330,20 +403,20 @@ function codexFileLinkPath(href: string, project: string, projectRoot: string): 
     } catch {
       return null
     }
-    const base = getBasePath()
-    const pathname = base && url.pathname.startsWith(base) ? url.pathname.slice(base.length) : url.pathname
-    const routePrefix = `/projects/${encodeURIComponent(project)}/dashboard/files/`
-    if (pathname.startsWith(routePrefix)) return decodePathSegments(stripCodexFileLineSuffix(pathname.slice(routePrefix.length))) || null
+    const pathname = stripCodexBasePath(url.pathname)
+    const routeTarget = codexProjectFileRouteTarget(stripCodexFileLineSuffix(pathname), projects)
+    if (routeTarget) return routeTarget
     rawPath = stripCodexFileLineSuffix(pathname)
     absolute = true
   }
 
-  if (!absolute) return decodePathSegments(rawPath) || null
+  if (!absolute) {
+    const path = decodePathSegments(rawPath)
+    return path ? { project, path } : null
+  }
   const decodedTarget = decodePathSegments(rawPath)
   const target = decodedTarget === null ? null : normalizeAbsolutePath(`/${decodedTarget}`)
-  const root = normalizeAbsolutePath(projectRoot)
-  if (!target || !root || target === root || !target.startsWith(`${root}/`)) return null
-  return target.slice(root.length + 1)
+  return target ? codexProjectFileTargetForAbsolutePath(target, projects) : null
 }
 
 function updateTurn(turns: CodexTurn[], incoming: JsonObject): CodexTurn[] {
@@ -786,7 +859,7 @@ export function CodexChat({
   project: string
   requestedThreadId?: string | null
   onThreadSelected?: (threadId: string | null) => void
-  onFilePathClick?: (path: string, line?: number) => void
+  onFilePathClick?: (path: string, line?: number, project?: string) => void
   onSessionStatusChange?: (status: string | null) => void
 }) {
   const { confirm, prompt } = useDialogs()
@@ -835,7 +908,7 @@ export function CodexChat({
   const [codexNotificationsEnabled, setCodexNotificationsEnabled] = useState(readCodexNotificationsEnabled)
   const [writerConflict, setWriterConflict] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [projectRoot, setProjectRoot] = useState('')
+  const [registeredProjects, setRegisteredProjects] = useState<Project[]>([])
   const [listTruncated, setListTruncated] = useState(false)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const socketRef = useRef<WebSocket | null>(null)
@@ -1037,26 +1110,26 @@ export function CodexChat({
   useEffect(() => {
     let cancelled = false
     void api.listProjects().then((projects) => {
-      if (!cancelled) setProjectRoot(projects.find((entry) => entry.name === project)?.path ?? '')
+      if (!cancelled) setRegisteredProjects(projects)
     }).catch(() => {
-      if (!cancelled) setProjectRoot('')
+      if (!cancelled) setRegisteredProjects([])
     })
     return () => { cancelled = true }
   }, [project])
 
   const rewriteCodexLink = useCallback((href: string) => {
     if (href.startsWith('#') || href.startsWith('//')) return href
-    const path = codexFileLinkPath(href, project, projectRoot)
-    if (path) {
+    const target = codexFileLinkTarget(href, project, registeredProjects)
+    if (target) {
       const line = codexFileLinkLine(href)
       const query = line ? `?line=${line}` : ''
-      return projectUrlFor(project, `/dashboard/files/${encodePath(path)}${query}`)
+      return projectUrlFor(target.project, `/dashboard/files/${encodePath(target.path)}${query}`)
     }
     if (!/^[a-z][a-z\d+.-]*:/i.test(href) || /^(?:file|vscode|vscode-insiders):/i.test(href)) {
       return `#codex-file:${encodeURIComponent(href)}`
     }
     return href
-  }, [project, projectRoot])
+  }, [project, registeredProjects])
 
   useEffect(() => {
     const element = scrollRef.current
@@ -1889,30 +1962,57 @@ export function CodexChat({
         setError('このファイルリンクを読み取れませんでした。')
         return
       }
-      const openFile = (root: string) => {
-        const path = codexFileLinkPath(target, project, root)
-        if (path) {
-          onFilePathClick(path, codexFileLinkLine(target))
-        } else {
-          setError('プロジェクト内のファイルだけmyboxで開けます。')
+      const openFile = async (projects: Project[]) => {
+        const file = codexFileLinkTarget(target, project, projects)
+        if (file) {
+          onFilePathClick(file.path, codexFileLinkLine(target), file.project)
+          return
+        }
+        const absolutePath = codexFileLinkAbsolutePath(target)
+        if (!absolutePath) {
+          setError('myboxに登録されたプロジェクト内のファイルだけ開けます。')
+          return
+        }
+        try {
+          const worktrees = await api.getGitWorktrees()
+          const normalizedPath = normalizeAbsolutePath(absolutePath)
+          const matchingWorktrees = worktrees.flatMap((worktree) => {
+            const root = normalizeAbsolutePath(worktree.path)
+            if (!worktree.exists || worktree.prunable || !root || normalizedPath === root || !normalizedPath?.startsWith(`${root}/`)) return []
+            return [{ path: worktree.path, root, relativePath: normalizedPath.slice(root.length + 1) }]
+          }).sort((a, b) => b.root.length - a.root.length)
+          const worktree = matchingWorktrees[0]
+          if (!worktree) {
+            setError('ファイルは現在のGitリポジトリのworktree内に見つかりません。')
+            return
+          }
+          let targetProject = projects.find((entry) => normalizeAbsolutePath(entry.path) === worktree.root)
+          if (!targetProject) {
+            targetProject = await api.createProject(worktree.path)
+            setRegisteredProjects((current) => current.some((entry) => entry.name === targetProject?.name)
+              ? current
+              : [...current, targetProject!])
+          }
+          onFilePathClick(worktree.relativePath, codexFileLinkLine(target), targetProject.name)
+        } catch (openError) {
+          setError(openError instanceof Error ? openError.message : String(openError))
         }
       }
-      if (projectRoot) {
-        openFile(projectRoot)
+      if (registeredProjects.length > 0) {
+        void openFile(registeredProjects)
       } else {
         void api.listProjects().then((projects) => {
-          const root = projects.find((entry) => entry.name === project)?.path ?? ''
-          setProjectRoot(root)
-          openFile(root)
+          setRegisteredProjects(projects)
+          void openFile(projects)
         }).catch((loadError) => setError(loadError instanceof Error ? loadError.message : String(loadError)))
       }
       return
     }
-    const path = codexFileLinkPath(href, project, projectRoot)
-    if (!path) return
+    const file = codexFileLinkTarget(href, project, registeredProjects)
+    if (!file) return
     event.preventDefault()
-    onFilePathClick(path, codexFileLinkLine(href))
-  }, [onFilePathClick, project, projectRoot])
+    onFilePathClick(file.path, codexFileLinkLine(href), file.project)
+  }, [onFilePathClick, project, registeredProjects])
 
   const interrupt = useCallback(() => {
     const socket = socketRef.current

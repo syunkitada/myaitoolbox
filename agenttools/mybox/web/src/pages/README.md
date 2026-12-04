@@ -10,7 +10,7 @@
 | [`WebBrowserPage.tsx`](./WebBrowserPage.tsx) | Playwright browser sessionの開始、JPEGライブ映像、WebSocket切断時の自動再接続と最新フレームの再表示、ユーザーのTake over、AIへの制御返却、戻る・進む操作と現在ページに同期するURL欄、semantic観測、手動・安全操作自動承認のセッション設定、side-effect承認、worker異常終了時の状態表示と再起動、セッション終了、プロファイルリセット、プロジェクト内の秘匿値を含まない監査ログの期間・セッション・結果フィルタとページング。 |
 | [`CodexDiagnosticsPage.tsx`](./CodexDiagnosticsPage.tsx) / [`CodexDiagnosticsPage.test.tsx`](./CodexDiagnosticsPage.test.tsx) | Codex CLIの読み取り専用診断画面。runtimeのwarning/error理由、設定・AGENTS.md・Skills・MCPの状態表示、Config・Instructions本文の選択表示、Skill一覧・ディレクトリツリー・配下ファイル本文の3ペイン表示、Config・Instructions・Skillのシンボリックリンク明示、Skills一覧の切り詰め表示、手動更新を担当する。 |
 | [`Dashboard.tsx`](./Dashboard.tsx) | プロジェクトダッシュボード。 |
-| [`GitPage.tsx`](./GitPage.tsx) / [`GitPage.test.tsx`](./GitPage.test.tsx) | Git状態、remote同期判定、fetch、差分、ログ、ブランチ操作。選択した変更ファイルのdiffを確認しながら編集・保存でき、コミットメッセージ入力中の `Ctrl+Enter` 確定とそのテストを含む。 |
+| [`GitPage.tsx`](./GitPage.tsx) / [`GitPage.test.tsx`](./GitPage.test.tsx) | Git状態、remote同期判定、fetch、差分、ログ、ブランチ操作と、worktreeの一覧・作成・削除を提供する。選択した変更ファイルのdiffを確認しながら編集・保存でき、コミットメッセージ入力中の `Ctrl+Enter` 確定とそのテストを含む。 |
 | [`HerdrPage.tsx`](./HerdrPage.tsx) / [`HerdrPage.test.tsx`](./HerdrPage.test.tsx) | HerdrワークスペースのTabs/Panes操作画面。表示中のpaneの端末出力を自動更新し、Enter送信後も入力欄のフォーカスを維持する。Agent一覧・操作はプロジェクト共通の右サイドバーへ移設している。Herdrのタブ・ペイン操作とテストを担当する。 |
 | [`KanbanBoard.tsx`](./KanbanBoard.tsx) / [`KanbanBoard.test.tsx`](./KanbanBoard.test.tsx) | タスクのGTDボードとテスト。 |
 | [`ProjectsPage.tsx`](./ProjectsPage.tsx) | プロジェクト一覧・登録・削除。 |

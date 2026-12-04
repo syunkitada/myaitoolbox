@@ -63,7 +63,7 @@ interface AgentSidebarProps {
   onOpenAgentPane?: (paneId: string) => void
   refresh: () => Promise<void>
   onFocusChange?: (paneId: string | null) => void
-  onFilePathClick?: (path: string, line?: number) => void
+  onFilePathClick?: (path: string, line?: number, project?: string) => void
 }
 
 function runError(error: unknown): string {

@@ -47,6 +47,64 @@ func TestProjectAddSetsDefault(t *testing.T) {
 	assert.Equal(t, proj.Name, cfg.DefaultProject)
 }
 
+func TestProjectAddSamePathIsIdempotent(t *testing.T) {
+	store := &memoryConfigStore{cfg: &domain.Config{}}
+	uc := NewProjectUseCase(store)
+	dir := t.TempDir()
+
+	first, err := uc.Add(context.Background(), dir)
+	require.NoError(t, err)
+	second, err := uc.Add(context.Background(), dir)
+	require.NoError(t, err)
+
+	assert.Equal(t, first, second)
+	assert.Len(t, store.cfg.Projects, 1)
+}
+
+func TestProjectAddSamePathSetsMissingDefault(t *testing.T) {
+	dir := t.TempDir()
+	store := &memoryConfigStore{cfg: &domain.Config{Projects: []domain.Project{{Name: "custom-name", Path: dir}}}}
+	uc := NewProjectUseCase(store)
+
+	project, err := uc.Add(context.Background(), dir)
+	require.NoError(t, err)
+
+	assert.Equal(t, "custom-name", project.Name)
+	assert.Equal(t, "custom-name", store.cfg.DefaultProject)
+	assert.Len(t, store.cfg.Projects, 1)
+}
+
+func TestProjectAddSameBasenameUsesUniqueNames(t *testing.T) {
+	root := t.TempDir()
+	firstPath := filepath.Join(root, "one", "shared")
+	secondPath := filepath.Join(root, "two", "shared")
+	thirdPath := filepath.Join(root, "three", "shared")
+	require.NoError(t, os.MkdirAll(firstPath, 0o755))
+	require.NoError(t, os.MkdirAll(secondPath, 0o755))
+	require.NoError(t, os.MkdirAll(thirdPath, 0o755))
+	store := &memoryConfigStore{cfg: &domain.Config{}}
+	uc := NewProjectUseCase(store)
+
+	first, err := uc.Add(context.Background(), firstPath)
+	require.NoError(t, err)
+	second, err := uc.Add(context.Background(), secondPath)
+	require.NoError(t, err)
+
+	assert.Equal(t, "shared", first.Name)
+	assert.Regexp(t, `^shared-[a-f0-9]{8}$`, second.Name)
+	assert.Len(t, store.cfg.Projects, 2)
+
+	// A later worktree must not reuse an old project key and inherit its agent context.
+	store.cfg.Projects = store.cfg.Projects[:1]
+	third, err := uc.Add(context.Background(), thirdPath)
+	require.NoError(t, err)
+	assert.NotEqual(t, second.Name, third.Name)
+
+	secondAgain, err := uc.Add(context.Background(), secondPath)
+	require.NoError(t, err)
+	assert.Equal(t, second.Name, secondAgain.Name)
+}
+
 func TestProjectAddInvalidDir(t *testing.T) {
 	uc := NewProjectUseCase(&memoryConfigStore{cfg: &domain.Config{}})
 	_, err := uc.Add(context.Background(), "/nonexistent/path/xyz")

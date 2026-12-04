@@ -6,7 +6,9 @@ import { CodexChat } from './CodexChat'
 
 vi.mock('../api/client', () => ({
   api: {
+    createProject: vi.fn(),
     listProjects: vi.fn(),
+    getGitWorktrees: vi.fn(),
     listCodexThreads: vi.fn(),
     deleteAllCodexThreads: vi.fn(),
     createCodexThread: vi.fn(),
@@ -29,8 +31,9 @@ const threads = [{
 function renderCodexChat(
   onThreadSelected?: (threadId: string | null) => void,
   onSessionStatusChange?: (status: string | null) => void,
+  onFilePathClick?: (path: string, line?: number, project?: string) => void,
 ) {
-  return render(<DialogsProvider><CodexChat project="demo" onThreadSelected={onThreadSelected} onSessionStatusChange={onSessionStatusChange} /></DialogsProvider>)
+  return render(<DialogsProvider><CodexChat project="demo" onThreadSelected={onThreadSelected} onSessionStatusChange={onSessionStatusChange} onFilePathClick={onFilePathClick} /></DialogsProvider>)
 }
 
 async function selectThread(threadId = 'thread-1') {
@@ -90,6 +93,10 @@ describe('CodexChat', () => {
     localStorage.removeItem('mybox.codex.notifications.enabled.v1')
     MockWebSocket.latest = undefined
     vi.mocked(api.listProjects).mockResolvedValue([{ name: 'demo', path: '/workspace/demo' }])
+    vi.mocked(api.getGitWorktrees).mockResolvedValue([
+      { path: '/workspace/demo', head: 'abc123', branch: 'main', detached: false, bare: false, current: true, main: true, exists: true, dirty: false, locked: false, prunable: false, project_name: 'demo' },
+    ])
+    vi.mocked(api.createProject).mockImplementation(async (path) => ({ name: 'demo-agent', path }))
     vi.mocked(api.listCodexThreads).mockResolvedValue({ threads, truncated: false })
     vi.mocked(api.createCodexThread).mockResolvedValue(threads[0])
     vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
@@ -124,6 +131,77 @@ describe('CodexChat', () => {
     expect(screen.getByTestId('codex-chat-conversation').querySelector('.markdown-body')).toHaveTextContent('I will update the sidebar.')
     expect(await screen.findByRole('button', { name: 'Codexを停止' })).toBeInTheDocument()
     expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 100 }, 'demo')
+  })
+
+  it('opens absolute file links in a registered worktree project', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([
+      { name: 'demo', path: '/workspace/demo' },
+      { name: 'demo-agent', path: '/workspace/demo-agent' },
+    ])
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: threads[0],
+      turns: [{
+        id: 'turn-1',
+        status: 'completed',
+        items: [{ id: 'assistant-1', type: 'agentMessage', text: 'Edited [changed.ts](/workspace/demo-agent/src/changed.ts:23).' }],
+      }],
+      next_cursor: null,
+    })
+    const onFilePathClick = vi.fn()
+    renderCodexChat(undefined, undefined, onFilePathClick)
+
+    await selectThread()
+    fireEvent.click(await screen.findByRole('link', { name: 'changed.ts' }))
+
+    expect(onFilePathClick).toHaveBeenCalledWith('src/changed.ts', 23, 'demo-agent')
+  })
+
+  it('registers an agent-created worktree when opening one of its files', async () => {
+    vi.mocked(api.getGitWorktrees).mockResolvedValue([
+      { path: '/workspace/demo', head: 'abc123', branch: 'main', detached: false, bare: false, current: true, main: true, exists: true, dirty: false, locked: false, prunable: false, project_name: 'demo' },
+      { path: '/workspace/demo-agent', head: 'def456', branch: 'agent/task', detached: false, bare: false, current: false, main: false, exists: true, dirty: true, locked: false, prunable: false, project_name: '' },
+    ])
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: threads[0],
+      turns: [{
+        id: 'turn-1',
+        status: 'completed',
+        items: [{ id: 'assistant-1', type: 'agentMessage', text: 'Edited [changed.ts](/workspace/demo-agent/src/changed.ts:23).' }],
+      }],
+      next_cursor: null,
+    })
+    const onFilePathClick = vi.fn()
+    renderCodexChat(undefined, undefined, onFilePathClick)
+
+    await selectThread()
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('link', { name: 'changed.ts' }))
+      await waitFor(() => expect(api.createProject).toHaveBeenCalledWith('/workspace/demo-agent'))
+    })
+    expect(onFilePathClick).toHaveBeenCalledWith('src/changed.ts', 23, 'demo-agent')
+  })
+
+  it('does not register files outside the current repository worktrees', async () => {
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: threads[0],
+      turns: [{
+        id: 'turn-1',
+        status: 'completed',
+        items: [{ id: 'assistant-1', type: 'agentMessage', text: 'See [secret](/tmp/private.md).' }],
+      }],
+      next_cursor: null,
+    })
+    const onFilePathClick = vi.fn()
+    renderCodexChat(undefined, undefined, onFilePathClick)
+
+    await selectThread()
+    await act(async () => {
+      fireEvent.click(await screen.findByRole('link', { name: 'secret' }))
+      await waitFor(() => expect(api.getGitWorktrees).toHaveBeenCalled())
+    })
+
+    expect(api.createProject).not.toHaveBeenCalled()
+    expect(onFilePathClick).not.toHaveBeenCalled()
   })
 
   it('offers project-wide deletion when the visible list is empty and includes archived sessions', async () => {

@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -44,27 +46,41 @@ func (u *ProjectUseCase) Add(ctx context.Context, path string) (*domain.Project,
 	if info, err := os.Stat(abs); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("%w: %s", domain.ErrInvalidPath, abs)
 	}
-	name := filepath.Base(abs)
+	project := domain.Project{Path: abs}
 	if err := u.Config.Update(ctx, func(cfg *domain.Config) error {
-		updated := false
-		for i := range cfg.Projects {
-			if cfg.Projects[i].Name == name {
-				cfg.Projects[i].Path = abs
-				updated = true
-				break
+		usedNames := make(map[string]bool, len(cfg.Projects))
+		for _, existing := range cfg.Projects {
+			usedNames[existing.Name] = true
+			if filepath.Clean(existing.Path) == abs {
+				project = existing
+				if cfg.DefaultProject == "" {
+					cfg.DefaultProject = project.Name
+				}
+				return nil
 			}
 		}
-		if !updated {
-			cfg.Projects = append(cfg.Projects, domain.Project{Name: name, Path: abs})
-		}
+		project.Name = uniqueProjectName(filepath.Base(abs), abs, usedNames)
+		cfg.Projects = append(cfg.Projects, project)
 		if cfg.DefaultProject == "" {
-			cfg.DefaultProject = name
+			cfg.DefaultProject = project.Name
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	return &domain.Project{Name: name, Path: abs}, nil
+	return &project, nil
+}
+
+func uniqueProjectName(base, path string, usedNames map[string]bool) string {
+	if !usedNames[base] {
+		return base
+	}
+	hash := sha256.Sum256([]byte(filepath.Clean(path)))
+	name := base + "-" + hex.EncodeToString(hash[:4])
+	for suffix := 2; usedNames[name]; suffix++ {
+		name = fmt.Sprintf("%s-%s-%d", base, hex.EncodeToString(hash[:4]), suffix)
+	}
+	return name
 }
 
 // PathCandidates returns existing directory paths matching the given prefix so

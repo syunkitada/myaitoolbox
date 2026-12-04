@@ -148,6 +148,7 @@ func (s *Server) registerGitRoutes(e *echo.Echo, basePath string) {
 		e.Add(method, basePath+path, echo.WrapHandler(h))
 	}
 	wrap(http.MethodGet, "/api/git/status", s.GetGitStatus)
+	s.registerWorktreeRoutes(e, basePath)
 	wrap(http.MethodGet, "/api/git/file-diff", s.GetGitFileDiff)
 	wrap(http.MethodGet, "/api/git/log", s.GetGitLog)
 	wrap(http.MethodGet, "/api/git/diff", s.GetGitCommitDiff)

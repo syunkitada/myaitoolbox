@@ -110,6 +110,65 @@ paths:
                 type: object
                 additionalProperties:
                   $ref: "#/components/schemas/ProjectGitStatus"
+  /api/git/worktrees:
+    get:
+      operationId: listGitWorktrees
+      summary: List worktrees associated with the selected Git repository
+      responses:
+        "200":
+          description: worktrees and their mybox project contexts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GitWorktree"
+        "400":
+          description: selected project is not inside a Git worktree
+        "403":
+          description: worktree management requires a loopback request
+    post:
+      operationId: createGitWorktree
+      summary: Create a new branch worktree and register it as a mybox project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateGitWorktreeRequest"
+      responses:
+        "201":
+          description: created worktree and its project context
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitWorktree"
+        "400":
+          description: invalid repository, branch, start point, or path
+        "403":
+          description: cross-origin or non-loopback request rejected
+        "409":
+          description: worktree path or branch conflicts with existing Git state
+    delete:
+      operationId: deleteGitWorktree
+      summary: Remove a linked worktree and unregister its mybox project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteGitWorktreeRequest"
+      responses:
+        "204":
+          description: worktree removed
+        "400":
+          description: main or current worktree cannot be removed
+        "403":
+          description: cross-origin or non-loopback request rejected
+        "404":
+          description: path is not a linked worktree of the selected repository
+        "409":
+          description: worktree is dirty or Git refused its removal
   /api/meta:
     get:
       operationId: getMeta
@@ -1676,6 +1735,56 @@ components:
           type: string
         path:
           type: string
+    GitWorktree:
+      type: object
+      required: [path, head, branch, detached, bare, current, main, exists, dirty, locked, prunable, project_name]
+      properties:
+        path:
+          type: string
+        head:
+          type: string
+        branch:
+          type: string
+        detached:
+          type: boolean
+        bare:
+          type: boolean
+        current:
+          type: boolean
+        main:
+          type: boolean
+        exists:
+          type: boolean
+        dirty:
+          type: boolean
+        locked:
+          type: boolean
+        prunable:
+          type: boolean
+        project_name:
+          type: string
+    CreateGitWorktreeRequest:
+      type: object
+      required: [path, branch]
+      properties:
+        path:
+          type: string
+          description: Absolute path that does not already exist; its parent directory must exist.
+        branch:
+          type: string
+        start_point:
+          type: string
+          description: Commit-ish to start from; defaults to HEAD.
+    DeleteGitWorktreeRequest:
+      type: object
+      required: [path]
+      properties:
+        path:
+          type: string
+          description: Absolute path from the selected repository's worktree list.
+        force:
+          type: boolean
+          description: Explicitly discard uncommitted files and override a worktree lock.
     CreateProjectRequest:
       type: object
       required: [path]
