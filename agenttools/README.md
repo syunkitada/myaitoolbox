@@ -10,4 +10,5 @@ AIエージェントやMCPを利用するためのツール群をまとめたデ
 | [`mymcpserve/`](./mymcpserve/) | 複数のMCPサーバ実装を束ねて起動するGoランタイム。 |
 | [`mybox/`](./mybox/) | ローカルプロジェクトのタスク・ファイル・Git・AIエージェントなどを管理するワークスペースツール。 |
 | [`mygit/`](./mygit/) | Git repositoryをmanifestとlockfileで管理する仕様・ツール。詳細は `mygit/docs/README.md` を参照。 |
+| [`myherdr/`](./myherdr/) | `my-` 付きのHerdr workspace、tab、paneを操作するCLIラッパー。 |
 | [`myntfy/`](./myntfy/) | 保存済みtopicでntfy通知を送受信するCLI。 |

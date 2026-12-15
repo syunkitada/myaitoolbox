@@ -9,6 +9,7 @@ AIエージェント向けのツール、Go製のMCP実装、個人ワークス�
 - `mymcp`: MCPツールの検索・情報表示・実行を行うCLI
 - `mymcpserve`: 複数のMCPサーバ実装を束ねて起動するランタイム
 - `mybox`: ローカルプロジェクトのタスク・ファイル・Git・AIエージェントなどを一元管理するワークスペースツール
+- `myherdr`: `my-` 付きのHerdr workspace、tab、paneだけを操作するCLIラッパー
 - `myntfy`: 保存済みtopicでntfy通知を送受信するCLI
 
 設計・構成の参考資料は [`docs/`](./docs/) に、リポジトリ全体の運用スクリプトは [`scripts/`](./scripts/) にあります。
