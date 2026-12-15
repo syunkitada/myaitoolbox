@@ -64,7 +64,26 @@ const SHOW_HIDDEN_STORAGE_KEY = 'files_show_hidden'
 const DEFAULT_EXPLORER_WIDTH = 280
 const DEFAULT_DETAILS_WIDTH = 384
 const MAX_REFERENCE_WIDTH = 1200
+const MAX_PREVIEW_CHARS = 200_000
+const MAX_PREVIEW_LINES = 3_000
 const LINKED_TASK_MOVE_ERROR = 'A file-agent task directory must remain under _tasks with a valid directory name.'
+
+function requiresPlainTextPreview(text: string): boolean {
+  if (text.length > MAX_PREVIEW_CHARS) return true
+
+  let lines = 1
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10 && ++lines > MAX_PREVIEW_LINES) return true
+  }
+  return false
+}
+
+function splitFrontmatterForPreview(text: string) {
+  if (requiresPlainTextPreview(text)) {
+    return { frontmatter: '', body: text, has: false }
+  }
+  return splitFrontmatter(text)
+}
 
 interface LinkedMoveResult {
   success: boolean
@@ -1710,7 +1729,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
             setContent(c.content)
             setDraft(c.content)
             setCrlf(hasCRLF(c.content))
-            const split = splitFrontmatter(c.content)
+            const split = splitFrontmatterForPreview(c.content)
             setDraftBody(split.body)
             setDraftFm(parseTaskFrontmatter(readmePath, split.frontmatter))
           })
@@ -1719,7 +1738,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
         const text = listing ?? ''
         setContent(text)
         setDraft(text)
-        const split = splitFrontmatter(text)
+        const split = splitFrontmatterForPreview(text)
         setDraftBody(split.body)
         setDraftFm(parseTaskFrontmatter(path, split.frontmatter))
       }
@@ -1730,7 +1749,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
         setContent(c.content)
         setDraft(c.content)
         setCrlf(hasCRLF(c.content))
-        const split = splitFrontmatter(c.content)
+        const split = splitFrontmatterForPreview(c.content)
         setDraftBody(split.body)
         setDraftFm(parseTaskFrontmatter(path, split.frontmatter))
       })
@@ -1768,19 +1787,27 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
 
   const isMarkdown =
     !isUnsupported && (isDir || (entry?.markdown ?? /\.(md|markdown)$/i.test(path)))
+  const largeFileTextView = useMemo(() => requiresPlainTextPreview(content), [content])
   const plainMarkdownSource = isMarkdown && plainMode
   const showMarkdownPreview = isMarkdown && !plainMarkdownSource
 
-  const fmSplit = useMemo(() => splitFrontmatter(content), [content])
+  const fmSplit = useMemo(
+    () => splitFrontmatterForPreview(content),
+    [content],
+  )
   const metadataPath = readmePath ?? path
   const fmParsed = useMemo(() => {
+    if (largeFileTextView) return { ok: true, data: {} }
     const parsed = parseFrontmatter(fmSplit.frontmatter)
     return { ...parsed, data: parseTaskFrontmatter(metadataPath, fmSplit.frontmatter) }
-  }, [fmSplit, metadataPath])
-  const useForm = isMarkdown && fmParsed.ok
-  const brokenFrontmatter = isMarkdown && fmSplit.has && !fmParsed.ok
+  }, [fmSplit, largeFileTextView, metadataPath])
+  const useForm = isMarkdown && !largeFileTextView && fmParsed.ok
+  const brokenFrontmatter = isMarkdown && !largeFileTextView && fmSplit.has && !fmParsed.ok
 
-  const tags = useMemo(() => extractFrontmatterTags(content), [content])
+  const tags = useMemo(
+    () => largeFileTextView ? [] : extractFrontmatterTags(content),
+    [content, largeFileTextView],
+  )
 
   const fav = (enabled: boolean) => {
     void api
@@ -2008,7 +2035,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
       setContent(out)
       setDraft(out)
       setCrlf(hasCRLF(out))
-      const split = splitFrontmatter(out)
+      const split = splitFrontmatterForPreview(out)
       setDraftBody(split.body)
       setDraftFm(parseTaskFrontmatter(metadataPath, split.frontmatter))
       setEditing(false)
@@ -2033,7 +2060,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
 
   const discardChanges = () => {
     setDraft(content)
-    const split = splitFrontmatter(content)
+    const split = splitFrontmatterForPreview(content)
     setDraftBody(split.body)
     setDraftFm(parseTaskFrontmatter(metadataPath, split.frontmatter))
     setEditing(false)
@@ -2043,11 +2070,13 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
   }
 
   const viewText = useForm ? fmSplit.body : content
-  const taskProgress = isTaskFile && !plainMarkdownSource ? extractMarkdownTaskProgress(viewText) : null
+  const taskProgress = isTaskFile && !plainMarkdownSource && !largeFileTextView
+    ? extractMarkdownTaskProgress(viewText)
+    : null
   const viewSourceLineOffset = useForm
     ? content.slice(0, Math.max(0, content.length - fmSplit.body.length)).split(/\r?\n/).length - 1
     : 0
-  const previewText = plainMarkdownSource ? content : viewText
+  const previewText = plainMarkdownSource || largeFileTextView ? content : viewText
   const activeSearchHit = searchHit?.path === path ? searchHit : null
   const navigationFocusLine = paneLabel === 'Main' ? focusLine : undefined
   const focusedLine = navigationFocusLine ?? activeSearchHit?.line
@@ -2060,7 +2089,12 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
     return persist(raw)
   }
 
-  const filePreview = showMarkdownPreview ? (
+  const useLargePlainTextPreview = largeFileTextView && !isPdf && !isUnsupported && !isImage
+  const filePreview = useLargePlainTextPreview ? (
+    <pre className="file-raw overflow-x-auto rounded-md bg-muted p-3 font-mono text-[13px] leading-6 whitespace-pre-wrap break-words">
+      <code>{previewText}</code>
+    </pre>
+  ) : showMarkdownPreview ? (
     <RichMarkdown
       text={viewText}
       copyText={content}
@@ -2181,7 +2215,10 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
     })
   }, [editing, path, scrollRef])
 
-  const outlineItems = useMemo(() => extractOutline(viewText), [viewText])
+  const outlineItems = useMemo(
+    () => largeFileTextView ? [] : extractOutline(viewText),
+    [largeFileTextView, viewText],
+  )
 
   useEffect(() => {
     const container = scrollRef?.current
@@ -2354,7 +2391,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
                   )}
                 </Button>
               )}
-              {taskID && !editing && (
+              {taskID && !editing && !largeFileTextView && (
                 <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span>Status</span>
                   <select
@@ -2686,7 +2723,12 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
                       <div className="view-file-name mb-2 text-sm font-semibold text-muted-foreground">{viewFileName}</div>
                     </>
                   )}
-                  {useForm && !plainMarkdownSource && <FrontmatterSummary data={fmParsed.data} />}
+                  {useLargePlainTextPreview && (
+                    <p role="status" className="mb-3 rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
+                      Large file: showing source text to keep the page responsive. Rich rendering, syntax highlighting, outline navigation, line highlighting, and task summaries are disabled.
+                    </p>
+                  )}
+                  {useForm && !plainMarkdownSource && !useLargePlainTextPreview && <FrontmatterSummary data={fmParsed.data} />}
                   {taskProgress && <TaskProgress {...taskProgress} className="my-3" />}
                   {filePreview}
                 </CardContent>

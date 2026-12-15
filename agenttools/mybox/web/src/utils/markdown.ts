@@ -14,23 +14,31 @@ export interface FrontmatterParse {
 }
 
 export function splitFrontmatter(text: string): FrontmatterSplit {
-  const lines = text.split('\n')
-  if (lines.length < 3 || lines[0].trim() !== '---') {
+  const firstLineEnd = text.indexOf('\n')
+  if (firstLineEnd < 0 || text.slice(0, firstLineEnd).trim() !== '---') {
     return { frontmatter: '', body: text, has: false }
   }
-  let end = -1
-  for (let i = 1; i < lines.length; i++) {
-    if (lines[i].trim() === '---') {
-      end = i
-      break
+
+  let lineStart = firstLineEnd + 1
+  while (lineStart <= text.length) {
+    const lineEnd = text.indexOf('\n', lineStart)
+    const contentEnd = lineEnd < 0 ? text.length : lineEnd
+    if (text.slice(lineStart, contentEnd).trim() === '---') {
+      // split('\n') previously required at least three entries. A trailing
+      // newline after the closing delimiter creates the third entry too.
+      if (lineStart === firstLineEnd + 1 && lineEnd < 0) break
+
+      const frontmatter = text.slice(firstLineEnd + 1, lineStart - 1)
+      const bodyStart = lineEnd < 0 ? text.length : lineEnd + 1
+      const body = text.slice(bodyStart).replace(/^\n+/, '')
+      return { frontmatter, body, has: true }
     }
+
+    if (lineEnd < 0) break
+    lineStart = lineEnd + 1
   }
-  if (end === -1) {
-    return { frontmatter: '', body: text, has: false }
-  }
-  const frontmatter = lines.slice(1, end).join('\n')
-  const body = lines.slice(end + 1).join('\n').replace(/^\n+/, '')
-  return { frontmatter, body, has: true }
+
+  return { frontmatter: '', body: text, has: false }
 }
 
 export function parseFrontmatter(frontmatter: string): FrontmatterParse {
