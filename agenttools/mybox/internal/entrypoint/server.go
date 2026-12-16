@@ -1362,20 +1362,32 @@ func fileGitStatus(dir string) map[string]string {
 	if !isGitDir(dir) {
 		return map[string]string{}
 	}
-	ctx := context.Background()
-	cmd := exec.CommandContext(ctx, "git", "status", "--porcelain")
-	cmd.Dir = dir
-	out, err := cmd.Output()
+	// --relative makes Git return paths from this project directory and omit
+	// changes outside it when the project is a repository subdirectory.
+	out, err := runGitRaw(dir, "status", "--porcelain=v1", "-z", "--relative")
 	if err != nil {
 		return map[string]string{}
 	}
 	result := make(map[string]string)
-	for _, line := range bytes.Split(out, []byte("\n")) {
-		if len(line) < 3 {
+	statusRecords := strings.Split(out, "\x00")
+	for i := 0; i < len(statusRecords); i++ {
+		record := statusRecords[i]
+		if len(record) < 4 || record[2] != ' ' {
 			continue
 		}
-		x, y := line[0], line[1]
-		path := string(bytes.TrimLeft(line[2:], " "))
+		x, y := record[0], record[1]
+		path := record[3:]
+		if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+			if i+1 < len(statusRecords) {
+				i++
+			}
+		}
+		// Git appends a slash when an untracked directory is reported as one
+		// entry (for example, a nested repository). Explorer paths omit it.
+		path = strings.TrimSuffix(path, "/")
+		if path == "" {
+			continue
+		}
 		if x == '?' && y == '?' {
 			result[path] = "untracked"
 		} else if x == 'D' || y == 'D' {
