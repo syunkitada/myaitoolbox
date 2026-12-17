@@ -130,7 +130,7 @@ describe('CodexChat', () => {
     expect(await screen.findByText('Update the sidebar')).toBeInTheDocument()
     expect(screen.getByTestId('codex-chat-conversation').querySelector('.markdown-body')).toHaveTextContent('I will update the sidebar.')
     expect(await screen.findByRole('button', { name: 'Codexを停止' })).toBeInTheDocument()
-    expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 100 }, 'demo')
+    expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 50 }, 'demo')
   })
 
   it('opens absolute file links in a registered worktree project', async () => {
@@ -450,7 +450,7 @@ describe('CodexChat', () => {
     await waitFor(() => expect(api.getCodexThreadHistory).toHaveBeenNthCalledWith(
       3,
       'thread-1',
-      { cursor: 'older-page-cursor', limit: 100 },
+      { cursor: 'older-page-cursor', limit: 50 },
       'demo',
     ))
   })
@@ -567,7 +567,7 @@ describe('CodexChat', () => {
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
     expect(screen.getByTestId('codex-session-thread-2')).toHaveAttribute('aria-current', 'true')
     await waitFor(() => expect(onThreadSelected).toHaveBeenLastCalledWith('thread-2'))
-    expect(api.getCodexThreadHistory).toHaveBeenLastCalledWith('thread-2', { limit: 100 }, 'demo')
+    expect(api.getCodexThreadHistory).toHaveBeenLastCalledWith('thread-2', { limit: 50 }, 'demo')
     await waitFor(() => expect(screen.queryByTestId('codex-command-palette')).not.toBeInTheDocument())
   })
 

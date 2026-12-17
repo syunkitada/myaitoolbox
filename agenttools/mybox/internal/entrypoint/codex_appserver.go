@@ -35,8 +35,10 @@ const (
 	codexAppServerMaxClientMessageBytes = 10 << 20
 	codexAppServerMaxPlanPromptBytes    = codexAppServerMaxClientMessageBytes
 	codexThreadPageSize                 = 100
-	codexThreadScanLimit                = 5000
-	codexTurnPageSize                   = 20
+	codexThreadListLimit                = 100
+	codexThreadListScanLimit            = 300
+	codexThreadScanLimit                = 1000
+	codexTurnPageSize                   = 50
 	codexUnmaterializedThreadTTL        = 2 * time.Minute
 	codexSubscriptionRetryDelay         = 2 * time.Second
 	codexDefaultApprovalsReviewer       = "guardian_subagent"
@@ -1516,6 +1518,10 @@ func (s *Server) ListCodexThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	threads = mergeStartedCodexThreads(threads, s.codexAppServer.unmaterializedThreads(p, app.Project.Name))
+	if len(threads) > codexThreadListLimit {
+		threads = threads[:codexThreadListLimit]
+		truncated = true
+	}
 	statuses := s.codexAppServer.pendingStatuses(app.Project.Name)
 	for index := range threads {
 		if status := statuses[threads[index].ThreadId]; status != "" {
@@ -1729,8 +1735,8 @@ func (s *Server) GetCodexThreadHistory(w http.ResponseWriter, r *http.Request, i
 	limit := codexTurnPageSize
 	if params.Limit != nil && *params.Limit > 0 {
 		limit = *params.Limit
-		if limit > 100 {
-			limit = 100
+		if limit > codexTurnPageSize {
+			limit = codexTurnPageSize
 		}
 	}
 	request := map[string]any{"threadId": id, "limit": limit, "sortDirection": "desc", "itemsView": "full"}
@@ -2277,6 +2283,9 @@ func listCodexProjectThreads(ctx context.Context, p *codexAppServerProcess, proj
 			return nil, false, errors.New("codex app-server returned invalid thread list")
 		}
 		for _, thread := range page.Data {
+			if scanned >= codexThreadListScanLimit {
+				return threads, true, nil
+			}
 			scanned++
 			if thread.ID == "" || thread.ParentThreadID != nil || !codexPathWithinProject(projectDir, thread.CWD) {
 				continue
@@ -2286,12 +2295,18 @@ func listCodexProjectThreads(ctx context.Context, p *codexAppServerProcess, proj
 			if (thread.Name == nil || strings.TrimSpace(*thread.Name) == "") && strings.TrimSpace(thread.Preview) == "" {
 				continue
 			}
+			if len(threads) == codexThreadListLimit {
+				return threads, true, nil
+			}
 			threads = append(threads, summarizeCodexThread(thread))
 		}
 		if page.NextCursor == nil || *page.NextCursor == "" {
 			return threads, false, nil
 		}
-		if scanned >= codexThreadScanLimit {
+		if len(threads) >= codexThreadListLimit {
+			return threads, true, nil
+		}
+		if scanned >= codexThreadListScanLimit {
 			return threads, true, nil
 		}
 		cursor = *page.NextCursor

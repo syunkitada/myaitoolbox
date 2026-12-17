@@ -1045,7 +1045,7 @@ export function CodexChat({
     const turnsAtRequest = turnsRef.current
     historySyncInFlightRef.current = true
     try {
-      const history = await api.getCodexThreadHistory(threadId, { limit: 100 }, project)
+      const history = await api.getCodexThreadHistory(threadId, { limit: 50 }, project)
       if (openSequenceRef.current !== openSequence || activeThreadIdRef.current !== threadId || turnsRef.current !== turnsAtRequest) return
       const snapshot = history.turns.map((turn) => record(turn) as CodexTurn)
       const merged = mergeHistorySnapshot(turnsAtRequest, snapshot)
@@ -1217,7 +1217,7 @@ export function CodexChat({
       }, CODEX_RECONNECT_DELAYS_MS[attempt - 1])
     }
     try {
-      const history = await api.getCodexThreadHistory(thread.thread_id, { limit: 100 }, project)
+      const history = await api.getCodexThreadHistory(thread.thread_id, { limit: 50 }, project)
       if (openSequenceRef.current !== openSequence) return
       const loadedTurns = history.turns.map((turn) => record(turn) as CodexTurn)
       if (!automaticReconnect || loadedTurns.length > 0) threadHasTurnsRef.current = loadedTurns.length > 0
@@ -2033,7 +2033,7 @@ export function CodexChat({
     if (!selectedThread || !nextCursor) return
     const openSequence = openSequenceRef.current
     try {
-      const history = await api.getCodexThreadHistory(selectedThread.thread_id, { cursor: nextCursor, limit: 100 }, project)
+      const history = await api.getCodexThreadHistory(selectedThread.thread_id, { cursor: nextCursor, limit: 50 }, project)
       if (openSequenceRef.current !== openSequence) return
       const element = scrollRef.current
       if (element) scrollAnchorRef.current = { height: element.scrollHeight, top: element.scrollTop }
@@ -2057,7 +2057,7 @@ export function CodexChat({
     setRefreshingHistory(true)
     setError(null)
     try {
-      const history = await api.getCodexThreadHistory(selectedThread.thread_id, { limit: 100 }, project)
+      const history = await api.getCodexThreadHistory(selectedThread.thread_id, { limit: 50 }, project)
       if (openSequenceRef.current !== openSequence) return
       const refreshedTurns = history.turns.map((turn) => record(turn) as CodexTurn)
       turnsRef.current = refreshedTurns
@@ -2285,7 +2285,7 @@ export function CodexChat({
 
   const sessionThreads = threads.some((thread) => thread.thread_id === selectedThread.thread_id)
     ? threads
-    : [selectedThread, ...threads]
+    : [selectedThread, ...threads.slice(0, 99)]
 
   return (
     <div className="codex-chat-conversation flex min-h-0 min-w-0 flex-1 overflow-hidden" data-testid="codex-chat-conversation">

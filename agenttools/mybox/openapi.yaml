@@ -1111,7 +1111,7 @@ paths:
       summary: List Codex conversations for the current project
       responses:
         "200":
-          description: Project conversations
+          description: Up to 100 project conversations from at most the 300 most recently updated app-server threads
           content:
             application/json:
               schema:
@@ -1151,7 +1151,7 @@ paths:
             minimum: 0
       responses:
         "200":
-          description: Active and recently completed conversations grouped by their registered project
+          description: Active and recently completed conversations grouped by project, discovered from at most the 1000 most recently updated app-server threads
           content:
             application/json:
               schema:
@@ -1177,7 +1177,7 @@ paths:
           schema:
             type: integer
             minimum: 1
-            maximum: 100
+            maximum: 50
       responses:
         "200":
           description: Conversation history page
@@ -2240,6 +2240,7 @@ components:
       properties:
         threads:
           type: array
+          maxItems: 100
           items:
             $ref: "#/components/schemas/CodexThread"
         truncated:
