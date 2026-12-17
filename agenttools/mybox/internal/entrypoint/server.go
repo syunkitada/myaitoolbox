@@ -1362,9 +1362,15 @@ func fileGitStatus(dir string) map[string]string {
 	if !isGitDir(dir) {
 		return map[string]string{}
 	}
-	// --relative makes Git return paths from this project directory and omit
-	// changes outside it when the project is a repository subdirectory.
-	out, err := runGitRaw(dir, "status", "--porcelain=v1", "-z", "--relative")
+	// Git status paths are relative to the repository root. Use Git's prefix
+	// for this working directory to filter and rebase them for the explorer.
+	scopePrefix, err := runGitRaw(dir, "rev-parse", "--show-prefix")
+	if err != nil {
+		return map[string]string{}
+	}
+	scopePrefix = strings.TrimSuffix(scopePrefix, "\n")
+	scopePrefix = strings.TrimSuffix(scopePrefix, "/")
+	out, err := runGitRaw(dir, "status", "--porcelain=v1", "-z")
 	if err != nil {
 		return map[string]string{}
 	}
@@ -1381,6 +1387,12 @@ func fileGitStatus(dir string) map[string]string {
 			if i+1 < len(statusRecords) {
 				i++
 			}
+		}
+		if scopePrefix != "" {
+			if path != scopePrefix && !strings.HasPrefix(path, scopePrefix+"/") {
+				continue
+			}
+			path = strings.TrimPrefix(strings.TrimPrefix(path, scopePrefix), "/")
 		}
 		// Git appends a slash when an untracked directory is reported as one
 		// entry (for example, a nested repository). Explorer paths omit it.
