@@ -50,6 +50,12 @@ function readRecord(key: string): Record<string, unknown> {
   }
 }
 
+export function hasPersistedCodexThreadId(project: string, threadId: string): boolean {
+  const value = readRecord(STORAGE_KEY)[project]
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return (value as Record<string, unknown>).codexThreadId === threadId
+}
+
 function loadStates(): Record<string, AgentSidebarProjectState> {
   const stored = readRecord(STORAGE_KEY)
   const legacy = readRecord(LEGACY_OPEN_AGENT_STORAGE_KEY)

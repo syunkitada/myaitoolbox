@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useEffect } from 'react'
-import { BrowserRouter, MemoryRouter, useNavigate } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import App from './App'
 import { api } from './api/client'
 
@@ -131,6 +131,11 @@ function ProjectSwitcher() {
   )
 }
 
+function RouteSearch() {
+  const { search } = useLocation()
+  return <output data-testid="route-search">{search}</output>
+}
+
 describe('App project status refresh', () => {
   beforeEach(() => {
     vi.useFakeTimers()
@@ -156,8 +161,42 @@ describe('App project status refresh', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     vi.clearAllMocks()
     window.history.replaceState({}, '', '/')
+  })
+
+  it('migrates a legacy Codex thread query after persisting it', async () => {
+    localStorage.clear()
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard?tab=agent&codex_thread=legacy-thread#conversation']}>
+        <RouteSearch />
+        <App />
+      </MemoryRouter>,
+    )
+
+    const savedStates = JSON.parse(localStorage.getItem('mybox:agent-sidebar-state') ?? '{}')
+    expect(savedStates.demo).toMatchObject({ codexThreadId: 'legacy-thread', mode: 'codex' })
+    expect(screen.getByTestId('route-search')).toHaveTextContent('?tab=agent')
+  })
+
+  it('keeps a legacy Codex thread query when local storage persistence fails', async () => {
+    localStorage.clear()
+    const originalSetItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === 'mybox:agent-sidebar-state') throw new Error('storage unavailable')
+      return originalSetItem.call(this, key, value)
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard?codex_thread=legacy-thread']}>
+        <RouteSearch />
+        <App />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByTestId('route-search')).toHaveTextContent('codex_thread=legacy-thread')
   })
 
   it('refreshes project git status automatically', async () => {

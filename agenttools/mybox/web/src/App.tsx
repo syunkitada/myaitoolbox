@@ -27,7 +27,7 @@ import { Bot, Folder, GitBranch, Globe, PanelsTopLeft, SquareKanban, TerminalSqu
 
 import { dispatchNavAction } from './lib/nav-actions'
 import { cn } from '@/lib/utils'
-import { useAgentSidebarState } from './hooks/use-agent-sidebar'
+import { hasPersistedCodexThreadId, useAgentSidebarState } from './hooks/use-agent-sidebar'
 import { readResizableWidth } from './hooks/use-resizable-width'
 import { useIsMobile } from './hooks/use-mobile'
 import { projectAgentsFor, summarizeAgentStatuses } from './utils/agent-sidebar-status'
@@ -76,8 +76,12 @@ export default function App() {
   useEffect(() => {
     if (legacyCodexThreadId === null) return
     if (legacyCodexThreadId && project) {
-      agentSidebar.setCodexThreadId(legacyCodexThreadId)
-      agentSidebar.setMode('codex')
+      if (agentSidebar.codexThreadId !== legacyCodexThreadId || agentSidebar.mode !== 'codex') {
+        agentSidebar.setCodexThreadId(legacyCodexThreadId)
+        agentSidebar.setMode('codex')
+        return
+      }
+      if (!hasPersistedCodexThreadId(project, legacyCodexThreadId)) return
     }
     const params = new URLSearchParams(search)
     params.delete('codex_thread')
@@ -86,6 +90,8 @@ export default function App() {
   }, [
     agentSidebar.setCodexThreadId,
     agentSidebar.setMode,
+    agentSidebar.codexThreadId,
+    agentSidebar.mode,
     hash,
     legacyCodexThreadId,
     navigate,
