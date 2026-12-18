@@ -22,7 +22,8 @@
 | [`GitWorktreesPanel.tsx`](./GitWorktreesPanel.tsx) / [`GitWorktreesPanel.test.tsx`](./GitWorktreesPanel.test.tsx) | worktreeの一覧、作成・削除、プロジェクト登録とFiles/Git画面への遷移を提供するパネルとテスト。 |
 | [`Markdown.tsx`](./Markdown.tsx) / [`Markdown.test.tsx`](./Markdown.test.tsx) | サニタイズ済みMarkdown表示と、呼び出し元で指定できるリンクURL変換。 |
 | [`Mermaid.tsx`](./Mermaid.tsx) / [`Mermaid.test.tsx`](./Mermaid.test.tsx) | Mermaidダイアグラム描画と、スクロール拡大・縮小およびドラッグ移動に対応したモーダル表示とテスト。 |
-| [`MonacoEditor.tsx`](./MonacoEditor.tsx) | Monacoベースのファイルエディタ。 |
+| [`MonacoEditor.tsx`](./MonacoEditor.tsx) | Monacoの実装を必要時に読み込むエディタラッパー。 |
+| [`MonacoEditorImpl.tsx`](./MonacoEditorImpl.tsx) | Monacoベースのファイルエディタ本体。 |
 | [`NewTaskDialog.tsx`](./NewTaskDialog.tsx) / [`NewTaskDialog.test.tsx`](./NewTaskDialog.test.tsx) | agent kindのデフォルトをcodexとし、YAMLヘッダーを除いたテンプレート本文を初期表示・編集できる、通常タスクとcron・file_created・manual task_triggerの作成ダイアログおよびテスト。 |
 | [`RichMarkdown.tsx`](./RichMarkdown.tsx) / [`RichMarkdown.test.tsx`](./RichMarkdown.test.tsx) | ファイルリンク・アウトライン・コードブロック・操作可能なタスクリスト・Mermaid・Vega-Liteを表示し、表示中のファイルペインに応じて内部リンクを開き、モーダル内でText/Jira形式を切り替えられるMarkdownビューアとテスト。 |
 | [`SearchBar.tsx`](./SearchBar.tsx) / [`SearchBar.test.tsx`](./SearchBar.test.tsx) | ファイル検索入力とテスト。 |

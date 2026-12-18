@@ -19,5 +19,5 @@ Web UIのアプリケーションコードです。ページと再利用コン�
 | [`App.test.tsx`](./App.test.tsx) | アプリケーション全体の git status 自動更新テスト。 |
 | [`globals.css`](./globals.css) | Tailwind/CSS変数を含むグローバルスタイル。 |
 | [`main.tsx`](./main.tsx) | ReactルートとBrowser Routerの起動。 |
-| [`monaco-setup.ts`](./monaco-setup.ts) | Monaco Editorの言語・ワーカー設定。 |
+| [`monaco-setup.ts`](./monaco-setup.ts) | Monaco Editorを初回ロードするときに適用する言語・ワーカー設定。 |
 | [`vite-env.d.ts`](./vite-env.d.ts) | Viteの型定義参照。 |

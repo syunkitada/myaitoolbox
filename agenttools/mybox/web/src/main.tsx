@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { getBasePath } from './api/client'
 import App from './App'
-import './monaco-setup'
 import 'prismjs/themes/prism.css'
 import './globals.css'
 
