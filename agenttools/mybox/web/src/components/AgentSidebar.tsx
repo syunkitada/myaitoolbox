@@ -130,7 +130,7 @@ export function AgentSidebar({
   const [codexSessionStatus, setCodexSessionStatus] = useState<{ project: string; status: string } | null>(null)
   const requestedAgent = pathname.endsWith('/herdr') ? searchParams.get('agent') : null
   const requestedCodexThreadId = searchParams.get('codex_thread')
-  const codexThreadToRestore = requestedCodexThreadId ?? codexThreadId
+  const codexThreadToRestore = open ? (requestedCodexThreadId ?? codexThreadId) : null
   const handledRequestRef = useRef<string | null>(null)
   const focusedPaneRef = useRef<string | null>(null)
   const handleCodexThreadSelected = useCallback((threadId: string | null) => {
@@ -171,10 +171,9 @@ export function AgentSidebar({
   }, [mode, onCodexSessionStatusChange])
 
   useEffect(() => {
-    if (!requestedCodexThreadId) return
+    if (!requestedCodexThreadId || !open) return
     onModeChange('codex')
-    onOpenChange(true)
-  }, [onModeChange, onOpenChange, requestedCodexThreadId])
+  }, [onModeChange, open, requestedCodexThreadId])
 
   useEffect(() => {
     const handleResize = () => setViewportWidth(window.innerWidth)

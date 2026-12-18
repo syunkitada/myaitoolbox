@@ -89,22 +89,29 @@ export function useAgentSidebarState(project: string, isMobile = false) {
     }
   }, [states])
 
-  const patch = useCallback(
-    (next: Partial<AgentSidebarProjectState>) => {
+  const patchProject = useCallback(
+    (targetProject: string, next: Partial<AgentSidebarProjectState>) => {
       setStates((current) => ({
         ...current,
-        [project]: {
-          ...(current[project] ?? DEFAULT_STATE),
+        [targetProject]: {
+          ...(current[targetProject] ?? DEFAULT_STATE),
           ...next,
         },
       }))
     },
-    [project],
+    [],
+  )
+  const patch = useCallback(
+    (next: Partial<AgentSidebarProjectState>) => patchProject(project, next),
+    [patchProject, project],
   )
 
   const setOpen = useCallback(
-    (open: boolean) => patch(isMobile ? { mobileOpen: open } : { open }),
-    [isMobile, patch],
+    (open: boolean, targetProject = project) => patchProject(
+      targetProject,
+      isMobile ? { mobileOpen: open } : { open },
+    ),
+    [isMobile, patchProject, project],
   )
   const setPaneId = useCallback((paneId: string | null) => patch({ paneId }), [patch])
   const setDraft = useCallback((paneId: string, draft: string) => {
@@ -123,7 +130,10 @@ export function useAgentSidebarState(project: string, isMobile = false) {
     })
   }, [project])
   const setDisplayMode = useCallback((displayMode: AgentOutputDisplayMode) => patch({ displayMode }), [patch])
-  const setMode = useCallback((mode: AgentSidebarMode) => patch({ mode }), [patch])
+  const setMode = useCallback(
+    (mode: AgentSidebarMode, targetProject = project) => patchProject(targetProject, { mode }),
+    [patchProject, project],
+  )
   const setCodexThreadId = useCallback((codexThreadId: string | null) => patch({ codexThreadId }), [patch])
 
   return {

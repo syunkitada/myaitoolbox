@@ -85,6 +85,8 @@ export default function App() {
   }, [agentSidebar.setMode, agentSidebar.setOpen, agentSidebar.setPaneId])
 
   const handleOpenCodexSession = useCallback((sessionProject: string, threadId: string) => {
+    agentSidebar.setMode('codex', sessionProject)
+    agentSidebar.setOpen(true, sessionProject)
     let targetUrl = ''
     setProject(sessionProject, (url) => { targetUrl = url })
     if (!targetUrl) targetUrl = projectUrlFor(sessionProject, '/dashboard')
@@ -92,7 +94,7 @@ export default function App() {
     const params = new URLSearchParams(search)
     params.set('codex_thread', threadId)
     navigate(`${path}?${params.toString()}`)
-  }, [navigate])
+  }, [agentSidebar.setMode, agentSidebar.setOpen, navigate])
 
   const handleAgentPaneChange = useCallback((paneId: string | null) => {
     if (!paneId) setPendingOpenAgentPaneId(null)
