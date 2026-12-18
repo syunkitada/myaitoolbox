@@ -129,21 +129,12 @@ export function AgentSidebar({
   const [agentLaunchError, setAgentLaunchError] = useState<string | null>(null)
   const [codexSessionStatus, setCodexSessionStatus] = useState<{ project: string; status: string } | null>(null)
   const requestedAgent = pathname.endsWith('/herdr') ? searchParams.get('agent') : null
-  const requestedCodexThreadId = searchParams.get('codex_thread')
-  const codexThreadToRestore = open ? (requestedCodexThreadId ?? codexThreadId) : null
+  const codexThreadToRestore = open ? codexThreadId : null
   const handledRequestRef = useRef<string | null>(null)
   const focusedPaneRef = useRef<string | null>(null)
   const handleCodexThreadSelected = useCallback((threadId: string | null) => {
     onCodexThreadIdChange?.(threadId)
-    setSearchParams((current) => {
-      const currentThreadId = current.get('codex_thread')
-      if (currentThreadId === threadId || (!threadId && currentThreadId === null)) return current
-      const next = new URLSearchParams(current)
-      if (threadId) next.set('codex_thread', threadId)
-      else next.delete('codex_thread')
-      return next
-    }, { replace: true })
-  }, [onCodexThreadIdChange, setSearchParams])
+  }, [onCodexThreadIdChange])
   const displayWidth = useCallback(
     (value: number) => agentSidebarDisplayedWidth(value, viewportWidth),
     [viewportWidth],
@@ -169,11 +160,6 @@ export function AgentSidebar({
       onCodexSessionStatusChange?.(null)
     }
   }, [mode, onCodexSessionStatusChange])
-
-  useEffect(() => {
-    if (!requestedCodexThreadId || !open) return
-    onModeChange('codex')
-  }, [onModeChange, open, requestedCodexThreadId])
 
   useEffect(() => {
     const handleResize = () => setViewportWidth(window.innerWidth)

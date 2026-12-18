@@ -49,7 +49,7 @@ export default function App() {
   const [gitStatus, setGitStatus] = useState<Record<string, ProjectGitStatus>>({})
   const [error, setError] = useState<string | null>(null)
   const gitStatusRequestSeq = useRef(0)
-  const { pathname } = useLocation()
+  const { pathname, search, hash } = useLocation()
   const navigate = useNavigate()
   const project = getProject()
   const isMobile = useIsMobile()
@@ -61,6 +61,7 @@ export default function App() {
     maxWidth: AGENT_SIDEBAR_MAX_WIDTH,
   }))
   const agentSidebar = useAgentSidebarState(project, isMobile)
+  const legacyCodexThreadId = new URLSearchParams(search).get('codex_thread')
   const myboxFocusedPaneId = agentSidebar.open ? agentSidebarFocusedPaneId : null
   const herdr = useHerdrOverview(5000, myboxFocusedPaneId)
   const [pendingOpenAgentPaneId, setPendingOpenAgentPaneId] = useState<string | null>(null)
@@ -71,6 +72,27 @@ export default function App() {
     : null)
   const agentStatus = summarizeAgentStatuses(projectAgentsFor(herdr.overview, project), codexFaviconStatus)
   useAgentFavicon(herdr.overview, codexFaviconStatus)
+
+  useEffect(() => {
+    if (legacyCodexThreadId === null) return
+    if (legacyCodexThreadId && project) {
+      agentSidebar.setCodexThreadId(legacyCodexThreadId)
+      agentSidebar.setMode('codex')
+    }
+    const params = new URLSearchParams(search)
+    params.delete('codex_thread')
+    const nextSearch = params.toString()
+    navigate({ pathname, search: nextSearch ? `?${nextSearch}` : '', hash }, { replace: true })
+  }, [
+    agentSidebar.setCodexThreadId,
+    agentSidebar.setMode,
+    hash,
+    legacyCodexThreadId,
+    navigate,
+    pathname,
+    project,
+    search,
+  ])
 
 
   const handleAgentSidebarFocusChange = useCallback((paneId: string | null) => {
@@ -87,14 +109,12 @@ export default function App() {
   const handleOpenCodexSession = useCallback((sessionProject: string, threadId: string) => {
     agentSidebar.setMode('codex', sessionProject)
     agentSidebar.setOpen(true, sessionProject)
+    agentSidebar.setCodexThreadId(threadId, sessionProject)
     let targetUrl = ''
     setProject(sessionProject, (url) => { targetUrl = url })
     if (!targetUrl) targetUrl = projectUrlFor(sessionProject, '/dashboard')
-    const [path, search = ''] = targetUrl.split('?')
-    const params = new URLSearchParams(search)
-    params.set('codex_thread', threadId)
-    navigate(`${path}?${params.toString()}`)
-  }, [agentSidebar.setMode, agentSidebar.setOpen, navigate])
+    navigate(targetUrl)
+  }, [agentSidebar.setCodexThreadId, agentSidebar.setMode, agentSidebar.setOpen, navigate])
 
   const handleAgentPaneChange = useCallback((paneId: string | null) => {
     if (!paneId) setPendingOpenAgentPaneId(null)
@@ -388,7 +408,7 @@ export default function App() {
           onDisplayModeChange={agentSidebar.setDisplayMode}
           mode={agentSidebar.mode}
           onModeChange={agentSidebar.setMode}
-          codexThreadId={agentSidebar.codexThreadId}
+          codexThreadId={legacyCodexThreadId || agentSidebar.codexThreadId}
           onCodexThreadIdChange={agentSidebar.setCodexThreadId}
           onCodexSessionStatusChange={setCodexFaviconSession}
           onWidthChange={setAgentSidebarWidth}

@@ -134,7 +134,10 @@ export function useAgentSidebarState(project: string, isMobile = false) {
     (mode: AgentSidebarMode, targetProject = project) => patchProject(targetProject, { mode }),
     [patchProject, project],
   )
-  const setCodexThreadId = useCallback((codexThreadId: string | null) => patch({ codexThreadId }), [patch])
+  const setCodexThreadId = useCallback(
+    (codexThreadId: string | null, targetProject = project) => patchProject(targetProject, { codexThreadId }),
+    [patchProject, project],
+  )
 
   return {
     ...state,

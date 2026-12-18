@@ -216,16 +216,17 @@ describe('AgentSidebar', () => {
     }))
 
     renderSidebar(
-      { mode: 'codex', onCodexThreadIdChange },
-      ['/projects/demo/dashboard?codex_thread=old-thread'],
+      { mode: 'codex', codexThreadId: oldThread.thread_id, onCodexThreadIdChange },
+      ['/projects/demo/dashboard'],
     )
 
     expect(await screen.findByTestId('codex-session-old-thread')).toHaveAttribute('aria-current', 'true')
+    await waitFor(() => expect(screen.getByTestId('route-search')).toBeEmptyDOMElement())
     fireEvent.click(screen.getByRole('button', { name: '新しいCodex会話' }))
 
     await waitFor(() => expect(api.createCodexThread).toHaveBeenCalledWith('demo'))
     await waitFor(() => expect(onCodexThreadIdChange).toHaveBeenLastCalledWith('new-thread'))
-    await waitFor(() => expect(screen.getByTestId('route-search')).toHaveTextContent('codex_thread=new-thread'))
+    expect(screen.getByTestId('route-search')).toBeEmptyDOMElement()
     expect(await screen.findByTestId('codex-session-new-thread')).toHaveAttribute('aria-current', 'true')
     await waitFor(() => expect(onCodexThreadIdChange).toHaveBeenLastCalledWith('new-thread'))
     expect(api.getCodexThreadHistory).toHaveBeenCalledTimes(2)
@@ -259,7 +260,7 @@ describe('AgentSidebar', () => {
 
     renderSidebar(
       { mode: 'codex', codexThreadId: oldThread.thread_id },
-      ['/projects/demo/dashboard?codex_thread=old-thread'],
+      ['/projects/demo/dashboard'],
     )
 
     expect(await screen.findByRole('alert')).toHaveTextContent('このCodex会話を開けません')
@@ -269,7 +270,7 @@ describe('AgentSidebar', () => {
 
     await waitFor(() => expect(api.createCodexThread).toHaveBeenCalledWith('demo'))
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByTestId('route-search')).toHaveTextContent('codex_thread=new-thread'))
+    expect(screen.getByTestId('route-search')).toBeEmptyDOMElement()
     expect(api.createCodexThread).toHaveBeenCalledTimes(1)
   })
 
