@@ -168,6 +168,56 @@ describe('CodexChat', () => {
     expect(document.activeElement).toBe(firstQuestion.querySelector('select'))
   })
 
+  it('updates the unanswered count after an accepted answer and jumps to the next question', async () => {
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: threads[0],
+      turns: [{
+        id: 'turn-questions',
+        status: 'completed',
+        items: [{
+          id: 'question-item',
+          type: 'agentMessage',
+          delivery: 'async',
+          questions: [
+            { title: '初回の実装範囲はどちらにしますか？', options: ['HTTPSのみ', 'HTTPSとSSH'] },
+            { title: '認証情報を保存しますか？', options: ['保存しない', '保存する'] },
+          ],
+        }],
+      }],
+      next_cursor: null,
+    })
+    renderCodexChat()
+
+    await selectThread()
+    await act(async () => MockWebSocket.latest?.emit({ type: 'ready' }))
+    expect(await screen.findByText('2件の未回答の質問があります')).toBeInTheDocument()
+
+    const questionFields = Array.from(document.querySelectorAll<HTMLElement>('[data-async-question-id]'))
+    const firstQuestion = questionFields[0]
+    const nextQuestion = questionFields[1]
+    if (!firstQuestion || !nextQuestion) throw new Error('Async question fields were not rendered')
+    const scrollIntoView = vi.fn()
+    nextQuestion.scrollIntoView = scrollIntoView
+    const firstSelect = firstQuestion.querySelector<HTMLSelectElement>('select')
+    if (!firstSelect) throw new Error('First async question has no options field')
+    fireEvent.change(firstSelect, { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: '回答を送信' }))
+
+    const socket = MockWebSocket.latest
+    const answerRequest = socket?.sent
+      .map((message) => JSON.parse(message) as { type?: string; request_id?: string })
+      .find((message) => message.type === 'prompt' && message.request_id?.startsWith('async-question-'))
+    expect(answerRequest?.request_id).toBeTruthy()
+    await act(async () => socket?.emit({ type: 'prompt_started', request_id: answerRequest?.request_id }))
+
+    expect(await screen.findByText('1件の未回答の質問があります')).toBeInTheDocument()
+    await waitFor(() => expect(nextQuestion.querySelector('select')).not.toBeDisabled())
+    fireEvent.click(screen.getByRole('button', { name: '質問を見る' }))
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect(document.activeElement).toBe(nextQuestion.querySelector('select'))
+  })
+
   it('opens absolute file links in a registered worktree project', async () => {
     vi.mocked(api.listProjects).mockResolvedValue([
       { name: 'demo', path: '/workspace/demo' },
