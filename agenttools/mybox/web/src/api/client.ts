@@ -246,6 +246,8 @@ export interface GitDetail {
 export interface GitResult {
   ok: boolean
   output?: string
+  auth_required?: boolean
+  credential_destination_mismatch?: boolean
 }
 
 export interface GitLogEntry {
@@ -1066,8 +1068,8 @@ export const api = {
     request<GitResult>('POST', '/api/git/fetch' + qs({ path: scope })),
   gitPull: (scope?: string) =>
     request<GitResult>('POST', '/api/git/pull' + qs({ path: scope })),
-  gitPush: (scope?: string) =>
-    request<GitResult>('POST', '/api/git/push' + qs({ path: scope })),
+  gitPush: (scope?: string, credentials?: { username: string; token: string }) =>
+    request<GitResult>('POST', '/api/git/push' + qs({ path: scope }), credentials),
   gitStage: (scope: string | undefined, paths: string[]) =>
     request<GitResult>('POST', '/api/git/stage' + qs({ path: scope }), { paths }),
   gitUnstage: (scope: string | undefined, paths: string[]) =>

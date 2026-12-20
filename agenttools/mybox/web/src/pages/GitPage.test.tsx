@@ -1,4 +1,4 @@
-import { createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 import { ApiError, api, type GitDetail } from '../api/client'
@@ -51,6 +51,38 @@ describe('GitWorkspace commit message', () => {
     expect(event.defaultPrevented).toBe(true)
     await waitFor(() => expect(gitCommit).toHaveBeenCalledWith(undefined, 'Commit from shortcut', false))
     await waitFor(() => expect(message).toHaveValue(''))
+  })
+})
+
+describe('GitWorkspace HTTPS push authentication', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('prompts for credentials and retries the push without saving them', async () => {
+    vi.spyOn(api, 'getGitStatus').mockResolvedValue(detail)
+    vi.spyOn(api, 'getGitBranches').mockResolvedValue({ branches: [] })
+    const gitPush = vi.spyOn(api, 'gitPush')
+      .mockResolvedValueOnce({ ok: false, auth_required: true, output: 'Authentication failed' })
+      .mockResolvedValueOnce({ ok: false, auth_required: true, output: 'Invalid username or password' })
+      .mockResolvedValueOnce({ ok: true, output: 'Pushed' })
+    render(<DialogsProvider><GitWorkspace refreshMeta={vi.fn().mockResolvedValue(undefined)} /></DialogsProvider>)
+
+    await userEvent.click(await screen.findByRole('button', { name: /push/i }))
+    const username = await screen.findByLabelText('Username')
+    const token = screen.getByLabelText('Access token')
+    await userEvent.type(username, 'alice')
+    await userEvent.type(token, 'temporary-token')
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Push' }))
+
+    await waitFor(() => expect(gitPush).toHaveBeenLastCalledWith(undefined, { username: 'alice', token: 'temporary-token' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+    expect(screen.getByTestId('git-output')).toHaveTextContent('Check the username and token')
+    await userEvent.clear(screen.getByLabelText('Access token'))
+    await userEvent.type(screen.getByLabelText('Access token'), 'corrected-token')
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Push' }))
+
+    await waitFor(() => expect(gitPush).toHaveBeenLastCalledWith(undefined, { username: 'alice', token: 'corrected-token' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.queryByDisplayValue('temporary-token')).not.toBeInTheDocument()
   })
 })
 

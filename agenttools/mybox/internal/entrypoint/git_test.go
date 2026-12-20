@@ -30,8 +30,40 @@ type apiGitDetail struct {
 }
 
 type apiGitResult struct {
-	Ok     bool   `json:"ok"`
-	Output string `json:"output"`
+	Ok           bool   `json:"ok"`
+	Output       string `json:"output"`
+	AuthRequired bool   `json:"auth_required"`
+}
+
+func TestIsHTTPSAuthFailure(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, runGitErr(dir, "init"))
+	require.NoError(t, runGitErr(dir, "remote", "add", "origin", "https://example.invalid/repo.git"))
+	assert.True(t, isHTTPSAuthFailure(dir, "fatal: Authentication failed for 'https://example.invalid/repo.git'"))
+	require.NoError(t, runGitErr(dir, "remote", "set-url", "origin", "http://example.invalid/repo.git"))
+	assert.False(t, isHTTPSAuthFailure(dir, "fatal: Authentication failed for 'http://example.invalid/repo.git'"))
+	require.NoError(t, runGitErr(dir, "remote", "add", "publish", "https://publish.invalid/repo.git"))
+	require.NoError(t, runGitErr(dir, "config", "remote.pushDefault", "publish"))
+	assert.True(t, isHTTPSAuthFailure(dir, "fatal: Authentication failed for 'https://publish.invalid/repo.git'"))
+	require.NoError(t, runGitErr(dir, "remote", "set-url", "publish", "git@publish.invalid:repo.git"))
+	assert.False(t, isHTTPSAuthFailure(dir, "fatal: Authentication failed"))
+	assert.False(t, isHTTPSAuthFailure(dir, "fatal: repository not found"))
+}
+
+func TestRunGitWithHTTPSCredentialsAskpass(t *testing.T) {
+	dir := t.TempDir()
+	bin := t.TempDir()
+	resultFile := filepath.Join(dir, "result")
+	fakeGit := filepath.Join(bin, "git")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$($GIT_ASKPASS 'Username for https://example.invalid:')\" \"$($GIT_ASKPASS 'Password for https://example.invalid:')\" > \"$MYBOX_TEST_RESULT\"\n"
+	require.NoError(t, os.WriteFile(fakeGit, []byte(script), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MYBOX_TEST_RESULT", resultFile)
+	out, err := runGitWithHTTPSCredentials(dir, "user", "secret-token", "https://example.invalid/repo.git", "push")
+	require.NoError(t, err, out)
+	contents, err := os.ReadFile(resultFile)
+	require.NoError(t, err)
+	assert.Equal(t, "user\nsecret-token\n", string(contents))
 }
 
 func runGitErr(dir string, args ...string) error {

@@ -2,9 +2,12 @@ package entrypoint
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,12 +38,13 @@ func newGitOperationLock() *gitOperationLock {
 }
 
 var (
-	gitOpsMu             = newGitOperationLock()
-	gitOpsWaitTimeout    = 10 * time.Second
-	gitOpsStuckTimeout   = 5 * time.Minute
-	gitCommandTimeout    = 5 * time.Minute
-	errGitOperationBusy  = errors.New("git operation is still running; wait a moment and try again")
-	errGitOperationStuck = errors.New("git operation appears to be stuck; restart mybox and try again")
+	gitOpsMu                       = newGitOperationLock()
+	gitOpsWaitTimeout              = 10 * time.Second
+	gitOpsStuckTimeout             = 5 * time.Minute
+	gitCommandTimeout              = 5 * time.Minute
+	errGitOperationBusy            = errors.New("git operation is still running; wait a moment and try again")
+	errGitOperationStuck           = errors.New("git operation appears to be stuck; restart mybox and try again")
+	errGitHTTPSDestinationMismatch = errors.New("git requested credentials for a different or non-HTTPS destination")
 )
 
 func (l *gitOperationLock) acquire(ctx context.Context, timeout time.Duration) error {
@@ -138,6 +142,166 @@ func runGitRaw(dir string, args ...string) (string, error) {
 func runGit(dir string, args ...string) (string, error) {
 	out, err := runGitRaw(dir, args...)
 	return strings.TrimSpace(out), err
+}
+
+func runGitWithHTTPSCredentials(dir, username, token, remoteURL string, args ...string) (string, error) {
+	parsedRemoteURL, err := url.Parse(remoteURL)
+	if err != nil || !strings.EqualFold(parsedRemoteURL.Scheme, "https") || parsedRemoteURL.Host == "" {
+		return "", errors.New("credentialed push requires a valid HTTPS remote URL")
+	}
+	helperDir, err := os.MkdirTemp("", "mybox-git-askpass-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(helperDir) }()
+	helper := filepath.Join(helperDir, "askpass")
+	destinationMismatchFile := filepath.Join(helperDir, "destination-mismatch")
+	script := `#!/bin/sh
+case "$1" in
+  *https://*) ;;
+  *) : > "$MYBOX_GIT_DESTINATION_MISMATCH_FILE"; exit 1 ;;
+esac
+authority=${1#*https://}
+authority=${authority%%\'*}
+authority=${authority%%/*}
+authority=${authority##*@}
+authority=${authority%:}
+if [ "$authority" != "$MYBOX_GIT_HOST" ]; then
+  : > "$MYBOX_GIT_DESTINATION_MISMATCH_FILE"
+  exit 1
+fi
+case "$1" in *sername*) printf '%s\n' "$MYBOX_GIT_USERNAME" ;; *) printf '%s\n' "$MYBOX_GIT_TOKEN" ;; esac
+`
+	if err := os.WriteFile(helper, []byte(script), 0o700); err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), gitCommandTimeout)
+	defer cancel()
+	gitArgs := append([]string{"-c", "core.quotePath=false", "-c", "credential.helper="}, args...)
+	cmd := exec.CommandContext(ctx, "git", gitArgs...)
+	cmd.Dir = dir
+	cmd.Env = make([]string, 0, len(os.Environ())+5)
+	for _, value := range os.Environ() {
+		key, _, _ := strings.Cut(value, "=")
+		// Git tracing can record environment variable values or HTTP headers.
+		// Do not let inherited trace settings capture credentials from askpass.
+		if strings.HasPrefix(key, "GIT_TRACE") || key == "GIT_CURL_VERBOSE" {
+			continue
+		}
+		switch key {
+		case "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "MYBOX_GIT_USERNAME", "MYBOX_GIT_TOKEN", "MYBOX_GIT_HOST", "MYBOX_GIT_DESTINATION_MISMATCH_FILE":
+			continue
+		default:
+			cmd.Env = append(cmd.Env, value)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="+helper, "GIT_TRACE2_ENV_VARS=GIT_PREFIX", "MYBOX_GIT_USERNAME="+username, "MYBOX_GIT_TOKEN="+token, "MYBOX_GIT_HOST="+parsedRemoteURL.Host, "MYBOX_GIT_DESTINATION_MISMATCH_FILE="+destinationMismatchFile)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = time.Second
+	out, err := cmd.CombinedOutput()
+	if _, statErr := os.Stat(destinationMismatchFile); statErr == nil {
+		return "Credentials were withheld because Git requested them for a different or non-HTTPS destination.", errGitHTTPSDestinationMismatch
+	}
+	return strings.TrimSpace(string(out)), err
+}
+
+func gitPushHTTPSURL(dir string) (string, bool) {
+	remoteName, err := gitPushRemoteName(dir)
+	if err != nil || remoteName == "" {
+		return "", false
+	}
+	if vcs, err := runGit(dir, "config", "--get", "remote."+remoteName+".vcs"); err == nil && vcs != "" {
+		return "", false
+	}
+	urls, err := runGit(dir, "remote", "get-url", "--push", "--all", remoteName)
+	if err != nil {
+		return "", false
+	}
+	values := strings.Split(urls, "\n")
+	if len(values) != 1 {
+		return "", false
+	}
+	parsed, err := url.Parse(values[0])
+	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" || parsed.User != nil {
+		return "", false
+	}
+	return values[0], true
+}
+
+func gitHookPath(dir, hookName string) (string, error) {
+	hooksDir, err := runGit(dir, "config", "--path", "--get", "core.hooksPath")
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+			return "", err
+		}
+		hooksDir, err = runGit(dir, "rev-parse", "--git-path", "hooks")
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(hooksDir) {
+			hooksDir = filepath.Join(dir, hooksDir)
+		}
+	} else if hooksDir == "" {
+		return "", errors.New("the configured Git hooks directory is empty")
+	} else if !filepath.IsAbs(hooksDir) {
+		baseDir, baseErr := runGit(dir, "rev-parse", "--show-toplevel")
+		if baseErr != nil || baseDir == "" {
+			baseDir, baseErr = runGit(dir, "rev-parse", "--absolute-git-dir")
+		}
+		if baseErr != nil || baseDir == "" {
+			return "", errors.New("cannot resolve the configured Git hooks directory")
+		}
+		hooksDir = filepath.Join(baseDir, hooksDir)
+	}
+	return filepath.Join(hooksDir, hookName), nil
+}
+
+func gitHasExecutableHook(dir, hookName string) (bool, error) {
+	hookPath, err := gitHookPath(dir, hookName)
+	if err != nil {
+		return false, err
+	}
+	info, err := os.Stat(hookPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0, nil
+}
+
+func isHTTPSAuthFailure(dir, output string) bool {
+	if _, ok := gitPushHTTPSURL(dir); !ok {
+		return false
+	}
+	lower := strings.ToLower(output)
+	for _, marker := range []string{"authentication failed", "could not read username", "terminal prompts disabled", "http basic: access denied", "invalid username or password", "access denied"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func gitPushRemoteName(dir string) (string, error) {
+	branch, err := runGit(dir, "branch", "--show-current")
+	if err != nil || branch == "" {
+		return "", err
+	}
+	for _, key := range []string{"branch." + branch + ".pushRemote", "remote.pushDefault", "branch." + branch + ".remote"} {
+		if value, err := runGit(dir, "config", "--get", key); err == nil && value != "" {
+			return value, nil
+		}
+	}
+	return "origin", nil
 }
 
 // registerGitRoutes mounts the git API handlers on an echo router. The base
@@ -412,8 +576,15 @@ func validateBranchName(name string) error {
 
 // gitResult is the response body of mutating git operations.
 type gitResult struct {
-	Ok     bool   `json:"ok"`
-	Output string `json:"output,omitempty"`
+	Ok                            bool   `json:"ok"`
+	Output                        string `json:"output,omitempty"`
+	AuthRequired                  bool   `json:"auth_required,omitempty"`
+	CredentialDestinationMismatch bool   `json:"credential_destination_mismatch,omitempty"`
+}
+
+type gitPushRequest struct {
+	Username string `json:"username"`
+	Token    string `json:"token"`
 }
 
 func writeGitResult(w http.ResponseWriter, status int, result gitResult) {
@@ -941,9 +1112,45 @@ func (s *Server) PostGitPush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer gitOpsMu.release()
-	out, err := runGit(dir, "push")
+	var req gitPushRequest
+	if r.Body != nil && r.Body != http.NoBody {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+		if err != nil {
+			writeError(w, fmt.Errorf("invalid push request: %w", err))
+			return
+		}
+		if strings.TrimSpace(string(body)) != "" {
+			if err := json.Unmarshal(body, &req); err != nil {
+				writeError(w, fmt.Errorf("invalid push request: %w", err))
+				return
+			}
+		}
+	}
+	var out string
+	if req.Username != "" && req.Token != "" {
+		pushURL, ok := gitPushHTTPSURL(dir)
+		if !ok {
+			writeGitResult(w, http.StatusOK, gitResult{Ok: false, Output: "Credentialed push requires exactly one HTTPS push URL and no custom remote helper."})
+			return
+		}
+		for _, hookName := range []string{"pre-push", "reference-transaction"} {
+			hasHook, hookErr := gitHasExecutableHook(dir, hookName)
+			if hookErr != nil {
+				writeGitResult(w, http.StatusOK, gitResult{Ok: false, Output: "Cannot safely check the repository's " + hookName + " hook: " + hookErr.Error()})
+				return
+			}
+			if hasHook {
+				writeGitResult(w, http.StatusOK, gitResult{Ok: false, Output: "Credentialed push is unavailable because this repository has an executable " + hookName + " hook. Use Git authentication from the command line for this repository."})
+				return
+			}
+		}
+		out, err = runGitWithHTTPSCredentials(dir, req.Username, req.Token, pushURL, "push")
+	} else {
+		out, err = runGit(dir, "push")
+	}
 	if err != nil {
-		writeGitResult(w, http.StatusOK, gitResult{Ok: false, Output: out})
+		destinationMismatch := errors.Is(err, errGitHTTPSDestinationMismatch)
+		writeGitResult(w, http.StatusOK, gitResult{Ok: false, Output: out, AuthRequired: !destinationMismatch && isHTTPSAuthFailure(dir, out), CredentialDestinationMismatch: destinationMismatch})
 		return
 	}
 	writeGitResult(w, http.StatusOK, gitResult{Ok: true, Output: out})

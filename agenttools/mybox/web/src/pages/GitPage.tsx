@@ -784,6 +784,9 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
   const [busy, setBusy] = useState(false)
   const [output, setOutput] = useState<string | null>(null)
   const [outputError, setOutputError] = useState(false)
+  const [pushAuthOpen, setPushAuthOpen] = useState(false)
+  const [pushUsername, setPushUsername] = useState('')
+  const [pushToken, setPushToken] = useState('')
   const rawIsMobile = useIsMobile()
   const isMobile = embedded ? false : rawIsMobile
   const [explorerOpen, setExplorerOpen] = useState<boolean>(() => {
@@ -1251,8 +1254,38 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
     if (editorDirty) return
     void run(() => doGitResult(() => api.gitPull(scope)))
   }
-  const handlePush = () =>
-    void run(() => doGitResult(() => api.gitPush(scope)))
+  const handlePush = () => void run(async () => {
+    const result = await api.gitPush(scope)
+    if (result.auth_required) {
+      setOutputError(true)
+      setOutput(result.output || 'HTTPS authentication is required.')
+      setPushAuthOpen(true)
+      return
+    }
+    setOutputError(!result.ok)
+    setOutput(result.output ?? (result.ok ? null : 'operation failed'))
+  })
+  const submitPushCredentials = () => {
+    if (!pushUsername.trim() || !pushToken) return
+    void run(async () => {
+      try {
+        const result = await api.gitPush(scope, { username: pushUsername.trim(), token: pushToken })
+        setOutputError(!result.ok)
+        setOutput(result.output ?? (result.ok ? null : 'operation failed'))
+        if (result.ok) {
+          setPushAuthOpen(false)
+          setPushUsername('')
+        } else if (result.credential_destination_mismatch) {
+          setPushAuthOpen(false)
+          setPushUsername('')
+        } else if (result.auth_required) {
+          setOutput((result.output || 'Authentication failed.') + '\nCheck the username and token, then try again.')
+        }
+      } finally {
+        setPushToken('')
+      }
+    })
+  }
   const handleFetch = () =>
     void run(() => doGitResult(() => api.gitFetch(scope)))
 
@@ -1753,6 +1786,22 @@ export function GitWorkspace({ refreshMeta, scope, embedded }: GitWorkspaceProps
       {output && (
         <div className="shrink-0 border-t bg-card px-3 py-2">
           <OutputBox error={outputError} output={output} />
+        </div>
+      )}
+      {pushAuthOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <form className="w-full max-w-md rounded-lg border bg-card p-4 text-card-foreground shadow-lg" role="dialog" aria-modal="true" aria-labelledby="git-push-auth-title" onSubmit={(event) => { event.preventDefault(); submitPushCredentials() }}>
+            <h2 id="git-push-auth-title" className="text-base font-semibold">Authenticate Git push</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Enter your HTTPS username and access token. They are used for this push only and are not saved.</p>
+            <label className="mt-4 block text-sm font-medium" htmlFor="git-push-username">Username</label>
+            <Input id="git-push-username" autoComplete="username" value={pushUsername} onChange={(event) => setPushUsername(event.target.value)} disabled={busy} />
+            <label className="mt-3 block text-sm font-medium" htmlFor="git-push-token">Access token</label>
+            <Input id="git-push-token" type="password" autoComplete="new-password" value={pushToken} onChange={(event) => setPushToken(event.target.value)} disabled={busy} />
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => { setPushAuthOpen(false); setPushUsername(''); setPushToken('') }} disabled={busy}>Cancel</Button>
+              <Button type="submit" disabled={busy || !pushUsername.trim() || !pushToken}>Push</Button>
+            </div>
+          </form>
         </div>
       )}
     </div>

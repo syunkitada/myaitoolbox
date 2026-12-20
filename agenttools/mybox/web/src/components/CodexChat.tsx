@@ -17,6 +17,7 @@ type CodexTurn = JsonObject & { id: string; status?: string; error?: unknown; it
 type CodexItem = JsonObject & { id?: string; type?: string; text?: string }
 type CodexModel = { model: string; displayName: string; description?: string }
 type ApprovalRequest = { request_id: string; method: string; params: JsonObject }
+type AsyncQuestionReply = { answer: string; question: string; questionItemId: string }
 type PendingInitialPrompt = {
   threadId: string
   type: 'plan_handoff'
@@ -181,6 +182,86 @@ function string(value: unknown): string {
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function asyncQuestionItemID(item: CodexItem, index: number): string {
+  const itemID = string(item.id)
+  return itemID ? JSON.stringify(['request_user_input_async', itemID, index]) : ''
+}
+
+function utf8Prefix(value: string, maxBytes: number): string {
+  const encoder = new TextEncoder()
+  let result = ''
+  let bytes = 0
+  for (const character of value) {
+    const characterBytes = encoder.encode(character).byteLength
+    if (bytes + characterBytes > maxBytes) break
+    result += character
+    bytes += characterBytes
+  }
+  return result
+}
+
+function questionMetadataJSON(value: string): string {
+  return JSON.stringify(value).replaceAll('$', '\\u0024').replaceAll('@', '\\u0040')
+}
+
+function asyncQuestionReplyText(replies: AsyncQuestionReply[]): string {
+  const entries = replies.map((reply) => {
+    const questionItemId = reply.questionItemId.length <= 512 ? reply.questionItemId : ''
+    const question = utf8Prefix(reply.question.replace(/[\r\n]/g, ' '), 512)
+    return `{"answer":${JSON.stringify(reply.answer)},"question":${questionMetadataJSON(question)},"questionItemId":${questionMetadataJSON(questionItemId)}}`
+  })
+  return `<send_user_message_question_reply>\n[${entries.join(',')}]\n</send_user_message_question_reply>`
+}
+
+function parseAsyncQuestionReplies(text: string): AsyncQuestionReply[] {
+  let trimmed = text.trim()
+  if (trimmed.startsWith('# Context from my IDE setup:\n')) {
+    const requestPrefix = '\n## My request for Codex:\n'
+    const separator = trimmed.lastIndexOf(requestPrefix)
+    if (separator >= 0) {
+      const requestText = trimmed.slice(separator + requestPrefix.length).trim()
+      if (requestText) trimmed = requestText
+    }
+  }
+  const start = '<send_user_message_question_reply>'
+  const end = '</send_user_message_question_reply>'
+  if (!trimmed.startsWith(start) || !trimmed.endsWith(end)) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(trimmed.slice(start.length, -end.length).trim())
+  } catch {
+    return []
+  }
+  const values = Array.isArray(parsed) ? parsed : [parsed]
+  return values.map(record).map((value) => ({
+    answer: string(value.answer),
+    question: string(value.question),
+    questionItemId: string(value.questionItemId),
+  })).filter((reply) => reply.questionItemId.length > 0)
+}
+
+function answeredAsyncQuestions(turns: CodexTurn[]): Map<string, string> {
+  const answers = new Map<string, string>()
+  for (const turn of turns) {
+    for (const item of turn.items ?? []) {
+      if (item.type !== 'userMessage') continue
+      const text = string(item.text) || itemText(item)
+      for (const reply of parseAsyncQuestionReplies(text)) answers.set(reply.questionItemId, reply.answer)
+    }
+  }
+  return answers
+}
+
+function hasUnansweredAsyncQuestion(turns: CodexTurn[], answered: Map<string, string>): boolean {
+  return turns.some((turn) => (turn.items ?? []).some((item) => {
+    if (item.type !== 'agentMessage' || item.delivery !== 'async' || !Array.isArray(item.questions)) return false
+    return item.questions.some((_question, index) => {
+      const id = asyncQuestionItemID(item, index)
+      return Boolean(id) && !answered.has(id)
+    })
+  }))
 }
 
 function activeStatus(value: unknown): boolean {
@@ -658,6 +739,116 @@ function UserInputCard({
   )
 }
 
+function AsyncUserInputCard({
+  item,
+  answered,
+  busy,
+  onSubmit,
+}: {
+  item: CodexItem
+  answered: Map<string, string>
+  busy: boolean
+  onSubmit: (replies: AsyncQuestionReply[], onResult: (accepted: boolean) => void) => boolean
+}) {
+  const questions = Array.isArray(item.questions) ? item.questions.map(record) : []
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [otherAnswers, setOtherAnswers] = useState<Record<string, string>>({})
+  const [submitted, setSubmitted] = useState<Record<string, string>>({})
+  const [pending, setPending] = useState(false)
+  const replies = questions.flatMap((question, index) => {
+    const questionItemId = asyncQuestionItemID(item, index)
+    if (!questionItemId || answered.has(questionItemId) || Object.hasOwn(submitted, questionItemId)) return []
+    const title = string(question.title)
+    const options = stringList(question.options)
+    const selected = answers[questionItemId] ?? ''
+    const answer = options.length === 0 || selected === 'other'
+      ? (otherAnswers[questionItemId] ?? '').trim()
+      : selected === ''
+        ? ''
+        : options[Number(selected)] ?? ''
+    return answer ? [{ answer, question: title, questionItemId }] : []
+  })
+
+  return (
+    <form
+      className="rounded-lg border border-blue-300 bg-blue-50 p-3 text-blue-950 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-100"
+      data-testid="codex-async-question"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (replies.length > 0 && !pending && onSubmit(replies, (accepted) => {
+          setPending(false)
+          if (accepted) {
+            setSubmitted((current) => ({
+              ...current,
+              ...Object.fromEntries(replies.map((reply) => [reply.questionItemId, reply.answer])),
+            }))
+          }
+        })) {
+          setPending(true)
+        }
+      }}
+    >
+      <div className="text-xs font-semibold">Codexからの質問</div>
+      <p className="mt-1 text-[11px] text-muted-foreground">選択肢から選ぶか自由入力し、回答できる質問を送信できます。</p>
+      <div className="mt-3 flex flex-col gap-3">
+        {questions.map((question, index) => {
+          const questionItemId = asyncQuestionItemID(item, index)
+          const title = string(question.title)
+          const options = stringList(question.options)
+          const answeredText = (questionItemId ? answered.get(questionItemId) : undefined) ?? submitted[questionItemId]
+          const selected = answers[questionItemId] ?? ''
+          return (
+            <label key={questionItemId || `question-${index}`} className="flex flex-col gap-1 text-xs">
+              <span className="font-medium">{title}</span>
+              {answeredText !== undefined ? (
+                <span className="rounded-md bg-background/70 px-2 py-1.5">回答済み: {answeredText}</span>
+              ) : options.length > 0 ? (
+                <>
+                  <select
+                    className="h-8 rounded-md border bg-background px-2 text-xs text-foreground"
+                    value={selected}
+                    onChange={(event) => setAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
+                    disabled={busy || pending}
+                  >
+                    <option value="">選択してください</option>
+                    {options.map((option, optionIndex) => <option key={`${option}-${optionIndex}`} value={String(optionIndex)}>{option}</option>)}
+                    <option value="other">その他を入力</option>
+                  </select>
+                  {selected === 'other' && (
+                    <textarea
+                      className="min-h-16 resize-y rounded-md border bg-background p-2 text-xs text-foreground"
+                      value={otherAnswers[questionItemId] ?? ''}
+                      onChange={(event) => setOtherAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
+                      aria-label={`${title}への自由入力`}
+                      disabled={busy || pending}
+                    />
+                  )}
+                </>
+              ) : (
+                <textarea
+                  className="min-h-16 resize-y rounded-md border bg-background p-2 text-xs text-foreground"
+                  value={otherAnswers[questionItemId] ?? ''}
+                  onChange={(event) => setOtherAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
+                  aria-label={title}
+                  disabled={busy || pending}
+                />
+              )}
+            </label>
+          )
+        })}
+      </div>
+      {replies.length > 0 && (
+        <div className="mt-3 flex justify-end">
+          <Button size="xs" className="cursor-pointer" disabled={busy || pending}>
+            {busy || pending ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Send className="mr-1 size-3" />}
+            {pending ? '送信中…' : `回答を送信${replies.length > 1 ? `（${replies.length}件）` : ''}`}
+          </Button>
+        </div>
+      )}
+    </form>
+  )
+}
+
 function ApprovalRequestView({
   request,
   busy,
@@ -673,13 +864,41 @@ function ApprovalRequestView({
   return <ApprovalCard request={request} busy={busy} onRespond={onRespond} />
 }
 
-function TurnItem({ item, transformHref }: { item: CodexItem; transformHref?: (href: string) => string }) {
+function TurnItem({
+  item,
+  transformHref,
+  answeredQuestions,
+  questionBusy = false,
+  onAnswerQuestions,
+}: {
+  item: CodexItem
+  transformHref?: (href: string) => string
+  answeredQuestions?: Map<string, string>
+  questionBusy?: boolean
+  onAnswerQuestions?: (replies: AsyncQuestionReply[], onResult: (accepted: boolean) => void) => boolean
+}) {
   const type = string(item.type)
   if (type === 'userMessage') {
     const text = itemText(item)
+    const questionReplies = parseAsyncQuestionReplies(text)
+    if (questionReplies.length > 0) {
+      return (
+        <div className="max-w-[90%] self-end rounded-lg bg-primary/10 px-3 py-2 text-sm break-words whitespace-pre-wrap">
+          {questionReplies.map((reply, index) => (
+            <div key={`${reply.questionItemId}-${index}`} className={cn(index > 0 && 'mt-2 border-t border-primary/10 pt-2')}>
+              <div className="mb-1 text-[11px] text-muted-foreground">{reply.question}</div>
+              <div>{reply.answer}</div>
+            </div>
+          ))}
+        </div>
+      )
+    }
     return text ? <div className="max-w-[90%] self-end rounded-lg bg-primary/10 px-3 py-2 text-sm break-words whitespace-pre-wrap">{text}</div> : null
   }
   if (type === 'agentMessage') {
+    if (item.delivery === 'async' && Array.isArray(item.questions) && item.questions.length > 0 && string(item.id) && onAnswerQuestions) {
+      return <AsyncUserInputCard item={item} answered={answeredQuestions ?? new Map()} busy={questionBusy} onSubmit={onAnswerQuestions} />
+    }
     const text = string(item.text) || itemText(item)
     return text ? <Markdown text={text} className="markdown-body min-w-0 text-sm" transformHref={transformHref} /> : null
   }
@@ -902,6 +1121,8 @@ export function CodexChat({
   const [planPromptTurnId, setPlanPromptTurnId] = useState<string | null>(null)
   const [initialPromptRetryThreadId, setInitialPromptRetryThreadId] = useState<string | null>(null)
   const [controlBusy, setControlBusy] = useState(false)
+  const [asyncQuestionReplyPending, setAsyncQuestionReplyPending] = useState(false)
+  const [asyncQuestionAcceptedAnswers, setAsyncQuestionAcceptedAnswers] = useState<Map<string, string>>(() => new Map())
   const [connected, setConnected] = useState(false)
   const [delegated, setDelegated] = useState(false)
   const [handoffPending, setHandoffPending] = useState(false)
@@ -920,6 +1141,7 @@ export function CodexChat({
   const handledRequestedThreadRef = useRef<string | null>(null)
   const lastRequestedThreadRef = useRef<string | null>(null)
   const controlRequestSequenceRef = useRef(0)
+  const asyncQuestionReplyCallbacksRef = useRef(new Map<string, (accepted: boolean) => void>())
   const modelListRequestRef = useRef<string | null>(null)
   const handoffRequestRef = useRef<string | null>(null)
   const activeThreadIdRef = useRef<string | null>(null)
@@ -941,6 +1163,21 @@ export function CodexChat({
     selectionStart: number
     selectionEnd: number
   } | null>(null)
+
+  const resolveAsyncQuestionReply = useCallback((requestId: string, accepted: boolean) => {
+    const callback = asyncQuestionReplyCallbacksRef.current.get(requestId)
+    if (!callback) return
+    asyncQuestionReplyCallbacksRef.current.delete(requestId)
+    setAsyncQuestionReplyPending(false)
+    callback(accepted)
+  }, [])
+
+  const clearAsyncQuestionReplies = useCallback(() => {
+    for (const callback of asyncQuestionReplyCallbacksRef.current.values()) callback(false)
+    asyncQuestionReplyCallbacksRef.current.clear()
+    setAsyncQuestionReplyPending(false)
+  }, [])
+
   const recentCommandIds = recentCommandState.project === project ? recentCommandState.ids : []
   const recentCommands = useMemo(
     () => recentCommandIds
@@ -958,9 +1195,16 @@ export function CodexChat({
     () => turns.flatMap((turn) => (turn.items ?? [])
       .filter((item) => item.type === 'userMessage')
       .map((item) => (string(item.text) || itemText(item)).trim())
-      .filter(Boolean)),
+      .filter((text) => Boolean(text) && parseAsyncQuestionReplies(text).length === 0)),
     [turns],
   )
+  const asyncQuestionAnswers = useMemo(() => {
+    const answers = answeredAsyncQuestions(turns)
+    for (const [questionId, answer] of asyncQuestionAcceptedAnswers) {
+      if (!answers.has(questionId)) answers.set(questionId, answer)
+    }
+    return answers
+  }, [asyncQuestionAcceptedAnswers, turns])
 
   useEffect(() => {
     turnsRef.current = turns
@@ -972,12 +1216,12 @@ export function CodexChat({
 
   const sessionStatus = useMemo(() => {
     if (!selectedThread) return null
-    if (pendingRequests.some((request) => request.method === 'item/tool/requestUserInput')) return 'input'
+    if (pendingRequests.some((request) => request.method === 'item/tool/requestUserInput') || hasUnansweredAsyncQuestion(turns, asyncQuestionAnswers)) return 'input'
     if (pendingRequests.length > 0) return 'blocked'
     if (active) return 'active'
     const latestTurn = turns[turns.length - 1]
     return string(latestTurn?.status) || selectedThread.status
-  }, [active, pendingRequests, selectedThread, turns])
+  }, [active, asyncQuestionAnswers, pendingRequests, selectedThread, turns])
   const representativeStatus = useMemo(() => {
     const statuses = new Map(threads.map((thread) => [thread.thread_id, thread.status] as const))
     if (selectedThread) statuses.set(selectedThread.thread_id, sessionStatus || selectedThread.status)
@@ -1065,6 +1309,7 @@ export function CodexChat({
       void loadThreads(true)
       return
     }
+    clearAsyncQuestionReplies()
     openSequenceRef.current += 1
     if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current)
     reconnectTimerRef.current = null
@@ -1082,10 +1327,11 @@ export function CodexChat({
     setPlanPromptTurnId(null)
     setInitialPromptRetryThreadId(null)
     setTurns([])
+    setAsyncQuestionAcceptedAnswers(new Map())
     setPendingRequests([])
     onThreadSelected?.(null)
     void loadThreads(true)
-  }, [loadThreads, onThreadSelected])
+  }, [clearAsyncQuestionReplies, loadThreads, onThreadSelected])
 
   useEffect(() => {
     void loadThreads()
@@ -1148,7 +1394,9 @@ export function CodexChat({
       window.clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = null
     }
+    if (activeThreadIdRef.current !== thread.thread_id) setAsyncQuestionAcceptedAnswers(new Map())
     if (takeBack) setCodexSessionDelegated(project, thread.thread_id, false)
+    clearAsyncQuestionReplies()
     if (!automaticReconnect) {
       reconnectAttemptRef.current = 0
       setReconnectAttempt(0)
@@ -1270,6 +1518,7 @@ export function CodexChat({
     }
     socket.onclose = (event) => {
       if (openSequenceRef.current !== openSequence) return
+      clearAsyncQuestionReplies()
       const pendingInitialPrompt = pendingInitialPromptRef.current
       if (pendingInitialPrompt?.threadId === thread.thread_id) pendingInitialPrompt.inFlight = false
       setConnected(false)
@@ -1290,6 +1539,7 @@ export function CodexChat({
     }
     socket.onerror = () => {
       if (openSequenceRef.current !== openSequence) return
+      clearAsyncQuestionReplies()
       const pendingInitialPrompt = pendingInitialPromptRef.current
       if (pendingInitialPrompt?.threadId === thread.thread_id) pendingInitialPrompt.inFlight = false
       setConnected(false)
@@ -1335,6 +1585,7 @@ export function CodexChat({
         }
       } else if (message.type === 'error') {
         const requestId = string(message.request_id)
+        if (requestId) resolveAsyncQuestionReply(requestId, false)
         const messageError = string(message.error) || 'Codexとの接続でエラーが発生しました。'
         const isModelListRequest = Boolean(requestId) && modelListRequestRef.current === requestId
         if (isModelListRequest) {
@@ -1417,6 +1668,8 @@ export function CodexChat({
           }
         }
       } else if (message.type === 'prompt_started') {
+        const requestId = string(message.request_id)
+        if (requestId) resolveAsyncQuestionReply(requestId, true)
         if (planImplementationPendingRef.current === 'prompt') {
           planImplementationPendingRef.current = null
           setControlBusy(false)
@@ -1600,7 +1853,7 @@ export function CodexChat({
         })
       }
     }
-  }, [codexNotificationsEnabled, loadThreads, onThreadSelected, project, removeDeletedThread, selectedThread?.title])
+  }, [clearAsyncQuestionReplies, codexNotificationsEnabled, loadThreads, onThreadSelected, project, removeDeletedThread, resolveAsyncQuestionReply, selectedThread?.title])
 
   useEffect(() => {
     if (!requestedThreadId) {
@@ -1628,13 +1881,14 @@ export function CodexChat({
 
   useEffect(() => {
     return () => {
+      clearAsyncQuestionReplies()
       openSequenceRef.current += 1
       if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current)
       reconnectTimerRef.current = null
       socketRef.current?.close()
       socketRef.current = null
     }
-  }, [])
+  }, [clearAsyncQuestionReplies])
 
   const createThread = useCallback(async (initialPrompt?: { type: 'plan_handoff'; text: string }) => {
     if (creating) return
@@ -1699,6 +1953,42 @@ export function CodexChat({
     window.setTimeout(() => setSending(false), 500)
     return true
   }, [imageAttachments, sending])
+
+  const sendAsyncQuestionReplies = useCallback((replies: AsyncQuestionReply[], onResult: (accepted: boolean) => void): boolean => {
+    const socket = socketRef.current
+    if (replies.length === 0 || !connected || sending || asyncQuestionReplyCallbacksRef.current.size > 0 || !socket || socket.readyState !== WebSocket.OPEN) return false
+    const text = asyncQuestionReplyText(replies)
+    const requestId = `async-question-${Date.now()}-${++controlRequestSequenceRef.current}`
+    const payload = JSON.stringify({ type: 'prompt', text, request_id: requestId })
+    if (new TextEncoder().encode(payload).byteLength > CODEX_MAX_WS_CLIENT_MESSAGE_BYTES) {
+      setError('回答がWebSocketの送信上限（10 MiB）を超えています。短くして再送してください。')
+      return false
+    }
+    asyncQuestionReplyCallbacksRef.current.set(requestId, (accepted) => {
+      if (accepted) {
+        setAsyncQuestionAcceptedAnswers((current) => {
+          const next = new Map(current)
+          for (const reply of replies) next.set(reply.questionItemId, reply.answer)
+          return next
+        })
+      }
+      onResult(accepted)
+    })
+    setAsyncQuestionReplyPending(true)
+    setSending(true)
+    setError(null)
+    setPlanPromptTurnId(null)
+    try {
+      socket.send(payload)
+    } catch (sendError) {
+      resolveAsyncQuestionReply(requestId, false)
+      setError(sendError instanceof Error ? sendError.message : String(sendError))
+      setSending(false)
+      return false
+    }
+    window.setTimeout(() => setSending(false), 500)
+    return true
+  }, [connected, resolveAsyncQuestionReply, sending])
 
   const sendControl = useCallback((type: string, payload: JsonObject = {}) => {
     const socket = socketRef.current
@@ -2327,7 +2617,7 @@ export function CodexChat({
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" onClick={handleConversationClick}>
       <div className="flex shrink-0 items-center gap-2 border-b px-2 py-2">
-        <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => { openSequenceRef.current += 1; if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; reconnectAttemptRef.current = 0; setReconnectAttempt(0); socketRef.current?.close(); socketRef.current = null; setSelectedThread(null); activeThreadIdRef.current = null; onThreadSelected?.(null); void loadThreads() }} aria-label="会話一覧に戻る">
+        <Button size="icon-xs" variant="ghost" className="shrink-0 cursor-pointer" onClick={() => { clearAsyncQuestionReplies(); setAsyncQuestionAcceptedAnswers(new Map()); openSequenceRef.current += 1; if (reconnectTimerRef.current !== null) window.clearTimeout(reconnectTimerRef.current); reconnectTimerRef.current = null; reconnectAttemptRef.current = 0; setReconnectAttempt(0); socketRef.current?.close(); socketRef.current = null; setSelectedThread(null); activeThreadIdRef.current = null; onThreadSelected?.(null); void loadThreads() }} aria-label="会話一覧に戻る">
           <ArrowLeft />
         </Button>
         <div className="min-w-0 flex-1">
@@ -2410,7 +2700,14 @@ export function CodexChat({
             const items = turn.items ?? []
             return (
               <section key={turn.id} className="flex min-w-0 flex-col gap-3" aria-label="Codex turn">
-                {items.map((item, index) => <TurnItem key={item.id || `${turn.id}-${index}`} item={item} transformHref={rewriteCodexLink} />)}
+                {items.map((item, index) => <TurnItem
+                  key={item.id || `${turn.id}-${index}`}
+                  item={item}
+                  transformHref={rewriteCodexLink}
+                  answeredQuestions={asyncQuestionAnswers}
+                  questionBusy={sending || asyncQuestionReplyPending || !connected}
+                  onAnswerQuestions={sendAsyncQuestionReplies}
+                />)}
                 {Array.isArray(turn.plan) && <TurnPlanProgress plan={turn.plan} explanation={string(turn.planExplanation)} />}
                 {activeStatus(turn.status) && <div className="flex items-center gap-2 text-[11px] text-muted-foreground"><Loader2 className="size-3 animate-spin" />Codexが作業中…</div>}
                 {(turn.status === 'failed' || turn.status === 'interrupted') && (

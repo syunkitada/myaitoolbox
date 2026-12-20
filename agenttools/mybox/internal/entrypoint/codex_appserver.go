@@ -1965,7 +1965,11 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 		if err != nil {
 			client.push(map[string]any{"type": "error", "error": err.Error(), "request_id": request.RequestID})
 		} else if request.Type == "prompt" || request.Type == "plan_handoff" {
-			client.push(map[string]string{"type": "prompt_started"})
+			message := map[string]any{"type": "prompt_started"}
+			if request.RequestID != "" {
+				message["request_id"] = request.RequestID
+			}
+			client.push(message)
 		} else if request.Type == "respond" {
 			client.push(map[string]any{"type": "response", "request_id": request.RequestID})
 		} else {
