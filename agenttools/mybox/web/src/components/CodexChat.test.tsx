@@ -133,6 +133,41 @@ describe('CodexChat', () => {
     expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 50 }, 'demo')
   })
 
+  it('keeps a count of unanswered async questions above the composer and jumps to the first one', async () => {
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: threads[0],
+      turns: [{
+        id: 'turn-questions',
+        status: 'completed',
+        items: [{
+          id: 'question-item',
+          type: 'agentMessage',
+          delivery: 'async',
+          questions: [
+            { title: '初回の実装範囲はどちらにしますか？', options: ['HTTPSのみ', 'HTTPSとSSH'] },
+            { title: '認証情報を保存しますか？', options: ['保存しない', '保存する'] },
+          ],
+        }],
+      }],
+      next_cursor: null,
+    })
+    renderCodexChat()
+
+    await selectThread()
+    await act(async () => MockWebSocket.latest?.emit({ type: 'ready' }))
+
+    expect(await screen.findByText('2件の未回答の質問があります')).toBeInTheDocument()
+    const firstQuestion = document.querySelector<HTMLElement>('[data-async-question-id]')
+    const scrollIntoView = vi.fn()
+    if (!firstQuestion) throw new Error('First async question field was not rendered')
+    firstQuestion.scrollIntoView = scrollIntoView
+
+    fireEvent.click(screen.getByRole('button', { name: '質問を見る' }))
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
+    expect(document.activeElement).toBe(firstQuestion.querySelector('select'))
+  })
+
   it('opens absolute file links in a registered worktree project', async () => {
     vi.mocked(api.listProjects).mockResolvedValue([
       { name: 'demo', path: '/workspace/demo' },

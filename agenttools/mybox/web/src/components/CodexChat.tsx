@@ -254,14 +254,22 @@ function answeredAsyncQuestions(turns: CodexTurn[]): Map<string, string> {
   return answers
 }
 
+function unansweredAsyncQuestionIDs(turns: CodexTurn[], answered: Map<string, string>): string[] {
+  const unanswered = new Set<string>()
+  for (const turn of turns) {
+    for (const item of turn.items ?? []) {
+      if (item.type !== 'agentMessage' || item.delivery !== 'async' || !Array.isArray(item.questions)) continue
+      item.questions.forEach((_question, index) => {
+        const id = asyncQuestionItemID(item, index)
+        if (id && !answered.has(id)) unanswered.add(id)
+      })
+    }
+  }
+  return [...unanswered]
+}
+
 function hasUnansweredAsyncQuestion(turns: CodexTurn[], answered: Map<string, string>): boolean {
-  return turns.some((turn) => (turn.items ?? []).some((item) => {
-    if (item.type !== 'agentMessage' || item.delivery !== 'async' || !Array.isArray(item.questions)) return false
-    return item.questions.some((_question, index) => {
-      const id = asyncQuestionItemID(item, index)
-      return Boolean(id) && !answered.has(id)
-    })
-  }))
+  return unansweredAsyncQuestionIDs(turns, answered).length > 0
 }
 
 function activeStatus(value: unknown): boolean {
@@ -798,7 +806,7 @@ function AsyncUserInputCard({
           const answeredText = (questionItemId ? answered.get(questionItemId) : undefined) ?? submitted[questionItemId]
           const selected = answers[questionItemId] ?? ''
           return (
-            <label key={questionItemId || `question-${index}`} className="flex flex-col gap-1 text-xs">
+            <label key={questionItemId || `question-${index}`} data-async-question-id={questionItemId} className="flex flex-col gap-1 text-xs">
               <span className="font-medium">{title}</span>
               {answeredText !== undefined ? (
                 <span className="rounded-md bg-background/70 px-2 py-1.5">回答済み: {answeredText}</span>
@@ -1205,6 +1213,20 @@ export function CodexChat({
     }
     return answers
   }, [asyncQuestionAcceptedAnswers, turns])
+  const unansweredQuestionIDs = useMemo(
+    () => unansweredAsyncQuestionIDs(turns, asyncQuestionAnswers),
+    [asyncQuestionAnswers, turns],
+  )
+
+  const jumpToFirstUnansweredAsyncQuestion = useCallback(() => {
+    const firstQuestionId = unansweredQuestionIDs[0]
+    if (!firstQuestionId) return
+    const target = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>('[data-async-question-id]') ?? [])
+      .find((element) => element.dataset.asyncQuestionId === firstQuestionId)
+    if (!target) return
+    target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    target.querySelector<HTMLElement>('select:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true })
+  }, [unansweredQuestionIDs])
 
   useEffect(() => {
     turnsRef.current = turns
@@ -2773,6 +2795,14 @@ export function CodexChat({
           {pendingRequests.map((request) => <ApprovalRequestView key={request.request_id} request={request} busy={busyRequests.has(request.request_id)} onRespond={respond} />)}
         </div>
       </div>
+      {unansweredQuestionIDs.length > 0 && (
+        <div role="status" aria-live="polite" className="flex shrink-0 items-center justify-between gap-2 border-t border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+          <span>{unansweredQuestionIDs.length}件の未回答の質問があります</span>
+          <Button size="xs" variant="outline" className="shrink-0 cursor-pointer" onClick={jumpToFirstUnansweredAsyncQuestion}>
+            質問を見る
+          </Button>
+        </div>
+      )}
       <div className="shrink-0 border-t px-2 py-1.5">
         <div className="mb-1.5 flex min-w-0 items-center gap-1.5 overflow-x-auto" data-testid="codex-command-strip">
           <label htmlFor="codex-mode-selector" className="sr-only">Codexモード</label>
