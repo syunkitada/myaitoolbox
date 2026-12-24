@@ -173,17 +173,6 @@ export function NewTaskDialog({
         name: trimmed,
         content: composeTaskContent(templateContent, content),
       })
-      if (agentKind || prompt.trim()) {
-        try {
-          await api.startTaskAgent(task.id, {
-            kind: agentKind || undefined,
-            prompt: prompt.trim() || undefined,
-          })
-        } catch (e) {
-          // The task was created; surface the agent failure but keep the task.
-          reportError(e)
-        }
-      }
       reset()
       onOpenChange(false)
       onCreated?.(task)
@@ -355,38 +344,40 @@ export function NewTaskDialog({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <Label htmlFor="new-task-agent-kind" className="mb-1.5 block text-sm">
-                Agent kind <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <select
-                id="new-task-agent-kind"
-                className="h-9 w-full rounded-md border bg-transparent px-3 text-base md:text-sm"
-                value={agentKind}
-                onChange={(e) => setAgentKind(e.target.value)}
-              >
-                <option value="">none</option>
-                {AGENT_KIND_OPTIONS.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
+          {creationKind === 'task_trigger' && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label htmlFor="new-task-agent-kind" className="mb-1.5 block text-sm">
+                  Agent kind <span className="text-muted-foreground">(required)</span>
+                </Label>
+                <select
+                  id="new-task-agent-kind"
+                  className="h-9 w-full rounded-md border bg-transparent px-3 text-base md:text-sm"
+                  value={agentKind}
+                  onChange={(e) => setAgentKind(e.target.value)}
+                >
+                  <option value="">select an agent</option>
+                  {AGENT_KIND_OPTIONS.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <Label htmlFor="new-task-prompt" className="mb-1.5 block text-sm">
+                  Prompt <span className="text-muted-foreground">(optional)</span>
+                </Label>
+                <Input
+                  id="new-task-prompt"
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="template name or @name"
+                  disabled={!agentKind}
+                />
+              </div>
             </div>
-            <div>
-              <Label htmlFor="new-task-prompt" className="mb-1.5 block text-sm">
-                Prompt <span className="text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="new-task-prompt"
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="template name or @name"
-                disabled={!agentKind}
-              />
-            </div>
-          </div>
+          )}
 
           {creationKind === 'task_trigger' ? (
             <p className="text-xs text-muted-foreground">
@@ -395,13 +386,7 @@ export function NewTaskDialog({
                 ? ' manualはCLIまたはtriggerディレクトリの右クリックから実行したときだけタスクを生成します。'
                 : ' 作成後はautomation daemonが条件に応じてタスクを生成し、Agentを起動します。'}
             </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Agent kind 指定時、herdr の新規タブ（タスクディレクトリ名）で agent を起動してタスクに結び付け、Prompt
-              （テンプレート名 or インライン指示）を即座に送信します。タスクディレクトリ内のファイルは同じ agent
-              を共有します。
-            </p>
-          )}
+          ) : null}
 
           <div className="flex justify-end gap-2 pt-1">
             <Button variant="outline" size="sm" onClick={close}>

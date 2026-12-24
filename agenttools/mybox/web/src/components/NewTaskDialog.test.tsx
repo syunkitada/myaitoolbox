@@ -71,12 +71,13 @@ describe('NewTaskDialog', () => {
     })
   })
 
-  it('keeps the existing normal task flow', async () => {
+  it('creates a normal task without agent launch settings', async () => {
     render(<NewTaskDialog open onOpenChange={() => undefined} />)
 
     expect(screen.getByRole('option', { name: 'task' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'task_trigger' })).toBeInTheDocument()
-    expect(screen.getByLabelText(/Agent kind/)).toHaveValue('codex')
+    expect(screen.queryByLabelText(/Agent kind/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/Prompt/)).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('タスク名 (required)'), { target: { value: 'Task' } })
     await waitFor(() => expect(screen.getByLabelText(/task\.md本文/)).toHaveValue(DEFAULT_TASK_BODY))
     fireEvent.change(screen.getByLabelText(/task\.md本文/), { target: { value: 'custom task body' } })
@@ -86,7 +87,7 @@ describe('NewTaskDialog', () => {
       name: 'Task',
       content: DEFAULT_TASK_TEMPLATE.replace(DEFAULT_TASK_BODY, 'custom task body'),
     }))
-    expect(api.startTaskAgent).toHaveBeenCalledWith('20260927_task', { kind: 'codex', prompt: undefined })
+    expect(api.startTaskAgent).not.toHaveBeenCalled()
     expect(api.createTaskTrigger).not.toHaveBeenCalled()
   })
 

@@ -173,8 +173,8 @@ func newTaskShowCommand(project *string) *cobra.Command {
 }
 
 func newTaskCreateCommand(project *string) *cobra.Command {
-	var name, agentKind, prompt string
-	var jsonOut, noAgent bool
+	var name string
+	var jsonOut bool
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a task",
@@ -183,47 +183,20 @@ func newTaskCreateCommand(project *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			agentKind = strings.TrimSpace(agentKind)
-			if agentKind != "" && !validHerdrAgentKind(agentKind) {
-				return fmt.Errorf("unsupported agent kind %q", agentKind)
-			}
 			task, err := app.Tasks.Create(cmd.Context(), application.TaskInput{
 				Name: name,
 			})
 			if err != nil {
 				return err
 			}
-			kind := agentKind
-			if kind != "" && !validHerdrAgentKind(kind) {
-				return fmt.Errorf("unsupported agent kind %q", kind)
-			}
-			started := false
-			var sentPrompt string
-			if !noAgent && kind != "" {
-				text, _, err := startTaskAgent(cmd.Context(), app, task, kind, prompt)
-				if err != nil {
-					return err
-				}
-				started = true
-				sentPrompt = text
-			}
 			if jsonOut {
 				return writeJSON(cmd, task)
 			}
 			_, _ = fmt.Fprintln(cmd.OutOrStdout(), task.ID)
-			if started {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "started agent (kind=%s) bound to %s\n", kind, app.Tasks.RelativePathFor(task))
-				if sentPrompt != "" {
-					_, _ = fmt.Fprintf(cmd.OutOrStdout(), "prompt sent: %s\n", sentPrompt)
-				}
-			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "task name")
-	cmd.Flags().StringVar(&agentKind, "agent-kind", "", "agent kind to launch for this task (e.g. opencode)")
-	cmd.Flags().StringVar(&prompt, "prompt", "", "prompt template name or inline prompt sent to the agent")
-	cmd.Flags().BoolVar(&noAgent, "no-agent", false, "do not start a herdr agent")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
