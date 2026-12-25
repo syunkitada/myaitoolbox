@@ -24,7 +24,7 @@
 | [`Mermaid.tsx`](./Mermaid.tsx) / [`Mermaid.test.tsx`](./Mermaid.test.tsx) | Mermaidダイアグラム描画と、スクロール拡大・縮小およびドラッグ移動に対応したモーダル表示とテスト。 |
 | [`MonacoEditor.tsx`](./MonacoEditor.tsx) | Monacoの実装を必要時に読み込むエディタラッパー。 |
 | [`MonacoEditorImpl.tsx`](./MonacoEditorImpl.tsx) | Monacoベースのファイルエディタ本体。 |
-| [`NewTaskDialog.tsx`](./NewTaskDialog.tsx) / [`NewTaskDialog.test.tsx`](./NewTaskDialog.test.tsx) | 通常タスクとcron・file_created・manual task_triggerの作成ダイアログ。YAMLヘッダーを除いたテンプレート本文を初期表示・編集でき、task_triggerでは自動実行用のagent kindとpromptを設定する。 |
+| [`NewTaskDialog.tsx`](./NewTaskDialog.tsx) / [`NewTaskDialog.test.tsx`](./NewTaskDialog.test.tsx) | 通常タスクとcron・file_created・manual task_triggerの作成ダイアログ。YAMLヘッダーを除いたテンプレート本文を初期表示・編集でき、task_triggerでは自動実行用のagent kindとpromptを設定する。スマートフォンではファイラーのシートを閉じてから開き、表示中のviewportに合わせて本文だけをスクロールして操作ボタンを表示し続ける。 |
 | [`RichMarkdown.tsx`](./RichMarkdown.tsx) / [`RichMarkdown.test.tsx`](./RichMarkdown.test.tsx) | ファイルリンク・アウトライン・コードブロック・操作可能なタスクリスト・Mermaid・Vega-Liteを表示し、表示中のファイルペインに応じて内部リンクを開き、モーダル内でText/Jira形式を切り替えられるMarkdownビューアとテスト。 |
 | [`SearchBar.tsx`](./SearchBar.tsx) / [`SearchBar.test.tsx`](./SearchBar.test.tsx) | ファイル検索入力とテスト。 |
 | [`Sidebar.tsx`](./Sidebar.tsx) / [`Sidebar.test.tsx`](./Sidebar.test.tsx) | ワークスペース全体のサイドバー。プロジェクトごとのgit・Herdr状態と稼働中・未確認Codex件数を表示し、Agents欄にはHerdr Agentと全プロジェクトの稼働中・未確認Codexセッションを並べる。終了セッションはステータスアイコンまたは確認ボタンで確認するまでブラウザーに保存し、タイトルをクリックして会話を開いても残す。折りたたみ時は状態ドットを表示する。Agent遷移、Mybox/Herdrフォーカスの折りたたみデバッグ表示も扱う。 |

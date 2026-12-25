@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Rocket, X } from 'lucide-react'
 import { api, type Task, type TaskTrigger, type TaskTriggerType } from '../api/client'
 import { Button } from './ui/button'
@@ -15,6 +16,7 @@ const DEFAULT_PATTERN = '*'
 const DEFAULT_TRIGGER_PROMPT = "'$task_file_path' を実施してください。"
 
 type CreationKind = 'task' | 'task_trigger'
+type ViewportFrame = { top: number; height: number }
 
 const FRONT_MATTER_PATTERN = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/
 
@@ -67,6 +69,7 @@ export function NewTaskDialog({
   const [watchPath, setWatchPath] = useState(DEFAULT_WATCH_PATH)
   const [pattern, setPattern] = useState(DEFAULT_PATTERN)
   const [creating, setCreating] = useState(false)
+  const [viewportFrame, setViewportFrame] = useState<ViewportFrame | null>(null)
 
   const reset = () => {
     setCreationKind('task')
@@ -88,6 +91,31 @@ export function NewTaskDialog({
 
   useEffect(() => {
     if (open) reset()
+  }, [open])
+
+  useEffect(() => {
+    if (!open) {
+      setViewportFrame(null)
+      return
+    }
+    const viewport = window.visualViewport
+    if (!viewport) return
+
+    const updateViewportFrame = () => {
+      setViewportFrame({ top: viewport.offsetTop, height: viewport.height })
+    }
+    updateViewportFrame()
+    viewport.addEventListener('resize', updateViewportFrame)
+    viewport.addEventListener('scroll', updateViewportFrame)
+    return () => {
+      viewport.removeEventListener('resize', updateViewportFrame)
+      viewport.removeEventListener('scroll', updateViewportFrame)
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open || window.matchMedia?.('(max-width: 767px)').matches) return
+    document.getElementById('new-task-name')?.focus({ preventScroll: true })
   }, [open])
 
   useEffect(() => {
@@ -185,26 +213,31 @@ export function NewTaskDialog({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-x-0 top-0 z-[80] flex h-dvh items-start justify-center overflow-hidden bg-black/40 p-2 sm:items-center sm:p-4"
+      style={viewportFrame ?? undefined}
       onClick={close}
+      data-testid="new-task-dialog-viewport"
     >
       <div
-        className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg border bg-card p-5 shadow-xl"
+        className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-lg border bg-card shadow-xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="New task"
       >
-        <div className="mb-4 flex items-center justify-between">
+        <div className="flex shrink-0 items-center justify-between border-b px-4 py-3 sm:px-5">
           <h2 className="text-lg font-semibold">New task</h2>
           <Button variant="ghost" size="icon" aria-label="Close" onClick={close}>
             <X className="h-4 w-4" />
           </Button>
         </div>
 
-        <div className="space-y-4">
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5"
+          data-testid="new-task-dialog-body"
+        >
           <div>
             <Label htmlFor="new-task-name" className="mb-1.5 block text-sm">
               タスク名 (required)
@@ -221,7 +254,6 @@ export function NewTaskDialog({
                 if (e.key === 'Enter') void submit()
               }}
               placeholder="e.g. Refactor authentication flow"
-              autoFocus
             />
           </div>
 
@@ -274,7 +306,7 @@ export function NewTaskDialog({
               </div>
 
               {triggerType === 'cron' ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="new-task-trigger-cron" className="mb-1.5 block text-sm">
                       Cron (required)
@@ -299,7 +331,7 @@ export function NewTaskDialog({
                   </div>
                 </div>
               ) : triggerType === 'file_created' ? (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <Label htmlFor="new-task-trigger-path" className="mb-1.5 block text-sm">
                       Watch directory (required)
@@ -340,12 +372,12 @@ export function NewTaskDialog({
               }}
               rows={18}
               spellCheck={false}
-              className="min-h-[360px] w-full resize-y rounded-md border bg-transparent px-3 py-2 font-mono text-base leading-6 outline-none focus:ring-2 focus:ring-ring md:text-sm"
+              className="min-h-[240px] w-full resize-y rounded-md border bg-transparent px-3 py-2 font-mono text-base leading-6 outline-none focus:ring-2 focus:ring-ring sm:min-h-[360px] md:text-sm"
             />
           </div>
 
           {creationKind === 'task_trigger' && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <Label htmlFor="new-task-agent-kind" className="mb-1.5 block text-sm">
                   Agent kind <span className="text-muted-foreground">(required)</span>
@@ -387,29 +419,33 @@ export function NewTaskDialog({
                 : ' 作成後はautomation daemonが条件に応じてタスクを生成し、Agentを起動します。'}
             </p>
           ) : null}
+        </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" size="sm" onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              onClick={() => void submit()}
-              disabled={
-                !name.trim() ||
-                !templateReady ||
-                creating ||
-                (creationKind === 'task_trigger' &&
-                  (!triggerID.trim() || !agentKind ||
-                    (triggerType === 'cron' ? !cron.trim() || !timezone.trim() : !watchPath.trim())))
-              }
-            >
-              <Rocket />
-              <span>{creating ? 'Creating…' : 'Create'}</span>
-            </Button>
-          </div>
+        <div
+          className="flex shrink-0 justify-end gap-2 border-t bg-card px-4 py-3 sm:px-5"
+          data-testid="new-task-dialog-actions"
+        >
+          <Button variant="outline" size="sm" onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => void submit()}
+            disabled={
+              !name.trim() ||
+              !templateReady ||
+              creating ||
+              (creationKind === 'task_trigger' &&
+                (!triggerID.trim() || !agentKind ||
+                  (triggerType === 'cron' ? !cron.trim() || !timezone.trim() : !watchPath.trim())))
+            }
+          >
+            <Rocket />
+            <span>{creating ? 'Creating…' : 'Create'}</span>
+          </Button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

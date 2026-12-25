@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { NewTaskDialog } from './NewTaskDialog'
 import { api } from '../api/client'
 
@@ -89,6 +89,39 @@ describe('NewTaskDialog', () => {
     }))
     expect(api.startTaskAgent).not.toHaveBeenCalled()
     expect(api.createTaskTrigger).not.toHaveBeenCalled()
+  })
+
+  it('resizes to the visible mobile viewport and keeps actions outside the scroll area', () => {
+    const viewport = Object.assign(new EventTarget(), { offsetTop: 0, height: 700 })
+    const previousViewport = Object.getOwnPropertyDescriptor(window, 'visualViewport')
+    const previousMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia')
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport })
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: vi.fn().mockReturnValue({ matches: true }),
+    })
+
+    const { unmount } = render(<NewTaskDialog open onOpenChange={() => undefined} />)
+    try {
+      const frame = screen.getByTestId('new-task-dialog-viewport')
+      expect(frame).toHaveStyle({ top: '0px', height: '700px' })
+      expect(frame.parentElement).toBe(document.body)
+      expect(screen.getByLabelText('タスク名 (required)')).not.toHaveFocus()
+      expect(screen.getByTestId('new-task-dialog-body')).toHaveClass('min-h-0', 'overflow-y-auto')
+      expect(screen.getByTestId('new-task-dialog-actions')).toBeInTheDocument()
+
+      act(() => {
+        viewport.height = 340
+        viewport.dispatchEvent(new Event('resize'))
+      })
+      expect(frame).toHaveStyle({ height: '340px' })
+    } finally {
+      unmount()
+      if (previousViewport) Object.defineProperty(window, 'visualViewport', previousViewport)
+      else Reflect.deleteProperty(window, 'visualViewport')
+      if (previousMatchMedia) Object.defineProperty(window, 'matchMedia', previousMatchMedia)
+      else Reflect.deleteProperty(window, 'matchMedia')
+    }
   })
 
   it('creates a file-created trigger with its watch settings', async () => {

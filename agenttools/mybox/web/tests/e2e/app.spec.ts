@@ -574,6 +574,32 @@ test('nav bar file actions open a terminal', async ({ page }) => {
   await expect(page.locator('.terminal-panel')).toBeVisible()
 })
 
+test('new task dialog keeps its actions visible in a short mobile viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await page.getByRole('button', { name: 'Toggle file explorer' }).click()
+  const fileExplorer = page.locator('[data-slot="sheet-content"]')
+  await expect(fileExplorer).toHaveAttribute('data-state', 'open')
+  await fileExplorer.getByRole('button', { name: 'New task' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await expect(dialog).toBeVisible()
+  await expect(fileExplorer).toBeHidden()
+  await dialog.getByLabel('タスク名 (required)').fill('Mobile task')
+  const viewport = page.getByTestId('new-task-dialog-viewport')
+  expect(await viewport.evaluate((element) => element.parentElement === document.body)).toBe(true)
+  await expect(viewport).toHaveCSS('z-index', '80')
+  await page.setViewportSize({ width: 390, height: 360 })
+
+  const createButton = dialog.getByRole('button', { name: 'Create' })
+  await expect(createButton).toBeVisible()
+  await expect.poll(async () => {
+    const box = await createButton.boundingBox()
+    return box ? box.y + box.height : Number.POSITIVE_INFINITY
+  }).toBeLessThanOrEqual(360)
+  await expect(dialog.getByTestId('new-task-dialog-body')).toHaveCSS('overflow-y', 'auto')
+})
+
 test('closing the last terminal reuses its display number', async ({ page }) => {
   const openButton = page.getByRole('button', { name: 'Open terminal' })
   await openButton.click()

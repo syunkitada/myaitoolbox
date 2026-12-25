@@ -423,6 +423,7 @@ interface ExplorerProps {
   title: string
   gitStatus?: Record<string, string>
   onClose?: () => void
+  onNewTask?: () => void
   onMoveFile?: (filePath: string, dirPath: string) => void | Promise<void>
   onChanged?: (revealPath?: string) => void | Promise<void>
   onError?: (message: string) => void
@@ -439,7 +440,7 @@ interface ExplorerProps {
   onExpandedPathsChange?: Dispatch<SetStateAction<Set<string>>>
 }
 
-export function Explorer({ entries, selected, onSelect, onOpenProject, title, gitStatus, onClose, onMoveFile, onChanged, onError, showHidden, onToggleHidden, onOpenGit, onOpenReference, onLoadDir, onClearSubtree, onBeforePathMove, onPathMoved, onSearchHit, expandedPaths: controlledExpandedPaths, onExpandedPathsChange }: ExplorerProps) {
+export function Explorer({ entries, selected, onSelect, onOpenProject, title, gitStatus, onClose, onNewTask, onMoveFile, onChanged, onError, showHidden, onToggleHidden, onOpenGit, onOpenReference, onLoadDir, onClearSubtree, onBeforePathMove, onPathMoved, onSearchHit, expandedPaths: controlledExpandedPaths, onExpandedPathsChange }: ExplorerProps) {
   const { prompt, confirm, alert, showProgress, hideProgress } = useDialogs()
   const { start: startFileExecution } = useFileExecution()
   const [q, setQ] = useState('')
@@ -1110,7 +1111,10 @@ export function Explorer({ entries, selected, onSelect, onOpenProject, title, gi
             variant="ghost"
             size="sm"
             className="cursor-pointer"
-            onClick={() => dispatchNavAction('new-task')}
+            onClick={() => {
+              if (onNewTask) onNewTask()
+              else dispatchNavAction('new-task')
+            }}
             aria-label="New task"
             title="New task"
           >
@@ -3008,6 +3012,10 @@ export function BrowserPage({
     if (saved !== null) return saved === '1'
     return true
   })
+  const handleNewTask = () => {
+    if (isMobile) setExplorerOpen(false)
+    dispatchNavAction('new-task')
+  }
   const {
     width: explorerWidth,
     resizing: explorerResizing,
@@ -3737,6 +3745,7 @@ export function BrowserPage({
                     onSelect={handleSelect}
                     onOpenProject={(projectName) => onSelect('', projectName)}
                     title={title}
+                    onNewTask={handleNewTask}
                     gitStatus={gitStatus}
                     onClose={onClose}
                     onMoveFile={handleMoveFile}
@@ -3788,6 +3797,7 @@ export function BrowserPage({
                     onSelect={handleSelect}
                     onOpenProject={(projectName) => onSelect('', projectName)}
                     title={title}
+                    onNewTask={handleNewTask}
                     gitStatus={gitStatus}
                     onClose={onClose}
                     onMoveFile={handleMoveFile}
