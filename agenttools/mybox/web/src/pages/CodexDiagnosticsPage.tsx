@@ -6,6 +6,7 @@ import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/ui/collapsible'
 import { cn } from '@/lib/utils'
 
 function display(value: string | null | undefined): string {
@@ -213,7 +214,7 @@ function CodexSkillBrowser({ skills, project, refreshKey }: CodexSkillBrowserPro
   }, [project])
 
   useEffect(() => {
-    setSelectedSkillPath((current) => readableSkills.some((skill) => skill.path === current) ? current : readableSkills[0]?.path ?? '')
+    setSelectedSkillPath((current) => readableSkills.some((skill) => skill.path === current) ? current : '')
   }, [skills, refreshKey])
 
   useEffect(() => {
@@ -225,7 +226,7 @@ function CodexSkillBrowser({ skills, project, refreshKey }: CodexSkillBrowserPro
       return
     }
     const directory = parentDirectory(selectedSkillPath)
-    setSelectedFilePath(selectedSkillPath)
+    setSelectedFilePath('')
     setEntriesByDirectory({})
     setDirectoryTruncated({})
     setDirectoryErrors({})
@@ -240,6 +241,7 @@ function CodexSkillBrowser({ skills, project, refreshKey }: CodexSkillBrowserPro
       return
     }
     let active = true
+    setContent(null)
     setContentLoading(true)
     setContentError(null)
     void api.getCodexDiagnosticContent('skill', selectedFilePath, project || undefined)
@@ -262,7 +264,6 @@ function CodexSkillBrowser({ skills, project, refreshKey }: CodexSkillBrowserPro
 
   if (skills.length === 0) return <EmptyState>No skills were found in the standard locations.</EmptyState>
 
-  const selectedSkill = skills.find((skill) => skill.path === selectedSkillPath)
   const selectedEntry = Object.values(entriesByDirectory).flat().find((entry) => entry.path === selectedFilePath)
 
   const toggleDirectory = (path: string) => {
@@ -327,77 +328,87 @@ function CodexSkillBrowser({ skills, project, refreshKey }: CodexSkillBrowserPro
   const skillDirectory = selectedSkillPath ? parentDirectory(selectedSkillPath) : ''
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(13rem,0.28fr)_minmax(16rem,0.38fr)_minmax(0,1fr)]">
+    <div className="w-full">
       <div className="space-y-2">
         <div className="text-xs font-medium text-muted-foreground">Skills</div>
         {skills.map((skill) => {
           const readable = skill.status !== 'unreadable'
+          const expanded = selectedSkillPath === skill.path
           return (
-            <button
+            <Collapsible
               key={skill.path}
-              type="button"
-              disabled={!readable}
-              aria-pressed={selectedSkillPath === skill.path}
-              onClick={() => setSelectedSkillPath(skill.path)}
-              className={cn(
-                'w-full rounded-md border px-3 py-2 text-left transition-colors',
-                readable ? 'hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
-                selectedSkillPath === skill.path && 'border-primary bg-muted',
-              )}
+              open={expanded}
+              onOpenChange={(open) => setSelectedSkillPath((current) => open ? skill.path : current === skill.path ? '' : current)}
+              className="rounded-md border bg-background"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                    <span className="truncate">{skill.name}</span>
-                    {skill.is_symlink && <Badge variant="outline">Symbolic link</Badge>}
+              <CollapsibleTrigger asChild>
+                <button
+                  type="button"
+                  disabled={!readable}
+                  className={cn(
+                    'flex w-full items-start gap-2 rounded-md px-3 py-2.5 text-left transition-colors',
+                    readable ? 'hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
+                    expanded && 'bg-muted/50',
+                  )}
+                >
+                  {expanded ? <ChevronDown className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                      <span className="truncate">{skill.name}</span>
+                      {skill.is_symlink && <Badge variant="outline">Symbolic link</Badge>}
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                      <span>Scope: {skill.scope}</span>
+                      {skill.description && <span className="min-w-0 truncate">{display(skill.description)}</span>}
+                    </div>
+                    {!readable && <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">Source: {skill.path}</div>}
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">Scope: {skill.scope}</div>
-                  <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">Source: {skill.path}</div>
-                  {skill.description && <p className="mt-1 text-xs text-muted-foreground">{display(skill.description)}</p>}
-                </div>
-                <StatusBadge status={skill.status} />
-              </div>
-            </button>
+                  <StatusBadge status={skill.status} />
+                </button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                {expanded && (
+                  <div className="border-t p-3">
+                    <div className="mb-3 break-all font-mono text-[11px] text-muted-foreground">Source: {skill.path}</div>
+                    <div className="grid gap-3 xl:grid-cols-[minmax(13rem,0.38fr)_minmax(0,1fr)]">
+                      <section aria-label={`${skill.name} file explorer`} className="min-w-0 rounded-md border bg-muted/20">
+                        <div className="border-b px-3 py-2">
+                          <div className="text-sm font-medium">Skill files</div>
+                          <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{skillDirectory || '—'}</div>
+                        </div>
+                        <div className="max-h-[28rem] overflow-auto p-2">
+                          {selectedSkillPath === skill.path && directoryLoading[skillDirectory] && <p className="px-2 py-2 text-sm text-muted-foreground">Loading directory…</p>}
+                          {selectedSkillPath === skill.path && directoryErrors[skillDirectory] && <p className="px-2 py-2 text-sm text-red-700">{directoryErrors[skillDirectory]}</p>}
+                          {selectedSkillPath === skill.path && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && renderDirectory(skillDirectory)}
+                          {selectedSkillPath === skill.path && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && directoryTruncated[skillDirectory] && <p className="px-2 py-2 text-xs text-muted-foreground">Only the first 512 entries are shown.</p>}
+                          {selectedSkillPath === skill.path && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && (entriesByDirectory[skillDirectory]?.length ?? 0) === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">The directory is empty.</p>}
+                        </div>
+                      </section>
+
+                      <section aria-label={`${skill.name} file content`} className="min-w-0 rounded-md border bg-muted/20">
+                        <div className="border-b px-3 py-2">
+                          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                            <span>Content</span>
+                            {(selectedEntry?.is_symlink || content?.is_symlink) && <Badge variant="outline">Symbolic link</Badge>}
+                            {content?.truncated && <Badge variant="secondary">Truncated at 256 KiB</Badge>}
+                          </div>
+                          {selectedFilePath && <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{selectedFilePath}</div>}
+                          {selectedFilePath && (selectedEntry?.is_symlink || content?.is_symlink) && <p className="mt-2 text-xs text-muted-foreground">This file is a symbolic link; content is read from its target.</p>}
+                        </div>
+                        <div className="p-3">
+                          {selectedSkillPath === skill.path && contentLoading && <p className="text-sm text-muted-foreground">Loading content…</p>}
+                          {selectedSkillPath === skill.path && !contentLoading && contentError && <p className="text-sm text-red-700">{contentError}</p>}
+                          {selectedSkillPath === skill.path && !contentLoading && !contentError && content && <pre className="max-h-[28rem] overflow-auto whitespace-pre-wrap break-words rounded border bg-background p-3 font-mono text-xs leading-relaxed">{content.content || '(empty file)'}</pre>}
+                          {selectedSkillPath === skill.path && !contentLoading && !contentError && !content && !selectedFilePath && <EmptyState>Select a file to view its content.</EmptyState>}
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
           )
         })}
-      </div>
-
-      <div className="min-w-0 rounded-md border bg-muted/20">
-        <div className="border-b px-3 py-2">
-          <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <span>Skill files</span>
-            {selectedSkill?.is_symlink && <Badge variant="outline">Symbolic link</Badge>}
-          </div>
-          <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{skillDirectory || '—'}</div>
-        </div>
-        <div className="max-h-[36rem] overflow-auto p-2">
-          {selectedSkill && directoryLoading[skillDirectory] && <p className="px-2 py-2 text-sm text-muted-foreground">Loading directory…</p>}
-          {selectedSkill && directoryErrors[skillDirectory] && <p className="px-2 py-2 text-sm text-red-700">{directoryErrors[skillDirectory]}</p>}
-          {selectedSkill && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && renderDirectory(skillDirectory)}
-          {selectedSkill && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && directoryTruncated[skillDirectory] && <p className="px-2 py-2 text-xs text-muted-foreground">Only the first 512 entries are shown.</p>}
-          {selectedSkill && !directoryLoading[skillDirectory] && !directoryErrors[skillDirectory] && (entriesByDirectory[skillDirectory]?.length ?? 0) === 0 && <p className="px-2 py-2 text-sm text-muted-foreground">The directory is empty.</p>}
-          {!selectedSkill && <p className="px-2 py-2 text-sm text-muted-foreground">Select a readable Skill.</p>}
-        </div>
-      </div>
-
-      <div className="min-w-0 rounded-md border bg-muted/20">
-        {selectedFilePath && (
-          <div className="border-b px-3 py-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">Content</span>
-              {(selectedEntry?.is_symlink || content?.is_symlink) && <Badge variant="outline">Symbolic link</Badge>}
-              {content?.truncated && <Badge variant="secondary">Truncated at 256 KiB</Badge>}
-            </div>
-            <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{selectedFilePath}</div>
-            {(selectedEntry?.is_symlink || content?.is_symlink) && <p className="mt-2 text-xs text-muted-foreground">This file is a symbolic link; content is read from its target.</p>}
-          </div>
-        )}
-        <div className="p-3">
-          {contentLoading && <p className="text-sm text-muted-foreground">Loading content…</p>}
-          {!contentLoading && contentError && <p className="text-sm text-red-700">{contentError}</p>}
-          {!contentLoading && !contentError && content && <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap break-words rounded border bg-background p-3 font-mono text-xs leading-relaxed">{content.content || '(empty file)'}</pre>}
-          {!contentLoading && !contentError && !content && !selectedFilePath && <EmptyState>Select a file to view its content.</EmptyState>}
-        </div>
       </div>
     </div>
   )

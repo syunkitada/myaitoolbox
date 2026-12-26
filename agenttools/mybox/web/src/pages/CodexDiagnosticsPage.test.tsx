@@ -123,6 +123,7 @@ describe('CodexDiagnosticsPage', () => {
     render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
+    await user.click(screen.getByRole('tab', { name: 'Config' }))
     await user.click(screen.getByRole('button', { name: /\/tmp\/config\.toml/ }))
 
     expect(api.getCodexDiagnosticContent).toHaveBeenCalledWith('config', '/tmp/config.toml', undefined)
@@ -142,11 +143,49 @@ describe('CodexDiagnosticsPage', () => {
     expect(await screen.findByText('instruction source')).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
-    expect(screen.getAllByText('Symbolic link').length).toBeGreaterThan(0)
     await user.click(screen.getByRole('button', { name: /demo-skill/ }))
     expect(api.getCodexSkillFiles).toHaveBeenCalledWith('/tmp', undefined)
+    await user.click(await screen.findByRole('button', { name: /SKILL\.md/ }))
     expect(api.getCodexDiagnosticContent).toHaveBeenCalledWith('skill', '/tmp/SKILL.md', undefined)
+    expect(screen.getAllByText('Symbolic link').length).toBeGreaterThan(0)
     expect(await screen.findByText('skill source')).toBeInTheDocument()
+  })
+
+  it('keeps Skill files collapsed and waits for a file selection before loading content', async () => {
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+
+    await screen.findByText('0.162.1')
+    await user.click(screen.getByRole('tab', { name: 'Skills' }))
+    expect(screen.queryByText('Skill files')).not.toBeInTheDocument()
+    expect(api.getCodexSkillFiles).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /demo-skill/ }))
+    expect(await screen.findByText('Skill files')).toBeInTheDocument()
+    expect(api.getCodexSkillFiles).toHaveBeenCalledWith('/tmp', undefined)
+    expect(screen.getByText('Select a file to view its content.')).toBeInTheDocument()
+    expect(api.getCodexDiagnosticContent).not.toHaveBeenCalledWith('skill', '/tmp/SKILL.md', undefined)
+
+    await user.click(await screen.findByRole('button', { name: /SKILL\.md/ }))
+    expect(await screen.findByText('skill source')).toBeInTheDocument()
+    expect(api.getCodexDiagnosticContent).toHaveBeenCalledWith('skill', '/tmp/SKILL.md', undefined)
+  })
+
+  it('shows the source path for an unreadable Skill while keeping its file browser disabled', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.getCodexDiagnostics).mockResolvedValue({
+      ...diagnostics,
+      skills: [{ ...diagnostics.skills[0], status: 'unreadable' }],
+    })
+    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+
+    await screen.findByText('0.162.1')
+    await user.click(screen.getByRole('tab', { name: 'Skills' }))
+
+    expect(screen.getByText('Source: /tmp/SKILL.md')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /demo-skill/ })).toBeDisabled()
+    expect(screen.queryByText('Skill files')).not.toBeInTheDocument()
+    expect(api.getCodexSkillFiles).not.toHaveBeenCalled()
   })
 
   it('expands Skill directories and loads a selected nested file', async () => {
@@ -163,6 +202,7 @@ describe('CodexDiagnosticsPage', () => {
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
+    await user.click(screen.getByRole('button', { name: /demo-skill/ }))
     await user.click(await screen.findByRole('button', { name: /references/ }))
     expect(api.getCodexSkillFiles).toHaveBeenCalledWith('/tmp/references', undefined)
     await user.click(await screen.findByRole('button', { name: /guide\.md/ }))
@@ -181,6 +221,7 @@ describe('CodexDiagnosticsPage', () => {
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
+    await user.click(screen.getByRole('button', { name: /demo-skill/ }))
     expect(await screen.findByText('Only the first 512 entries are shown.')).toBeInTheDocument()
   })
 })
