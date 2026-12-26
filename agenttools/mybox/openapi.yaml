@@ -2182,10 +2182,16 @@ components:
             $ref: "#/components/schemas/HerdrPane"
     CodexDiagnostics:
       type: object
-      required: [project, fetched_at, codex, config_files, instructions, skills, skills_truncated, mcp_servers, errors]
+      required: [project, working_directory, git_root, fetched_at, codex, config_files, instructions, skills, skills_truncated, mcp_servers, errors]
       properties:
         project:
           type: string
+        working_directory:
+          type: string
+          description: Absolute directory used as the current working directory for Codex commands and threads
+        git_root:
+          type: string
+          description: Absolute nearest ancestor containing .git, or an empty string when none is found
         fetched_at:
           type: string
           format: date-time

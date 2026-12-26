@@ -15,6 +15,8 @@ vi.mock('../api/client', () => ({
 
 const diagnostics = {
   project: 'demo',
+  working_directory: '/tmp/demo',
+  git_root: '/tmp/demo',
   fetched_at: '2026-10-12T00:00:00Z',
   codex: {
     status: 'ok',

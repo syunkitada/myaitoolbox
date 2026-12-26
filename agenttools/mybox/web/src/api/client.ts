@@ -448,6 +448,8 @@ export interface CodexDiagnosticError {
 
 export interface CodexDiagnostics {
   project: string
+  working_directory: string
+  git_root: string
   fetched_at: string
   codex: CodexRuntime
   config_files: CodexConfigFile[]

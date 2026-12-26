@@ -1099,9 +1099,9 @@ func safeCodexConfigValues(path string) map[string]string {
 	return values
 }
 
-func projectRootForCodex(projectDir string) string {
+func codexGitRoot(projectDir string) string {
 	current := filepath.Clean(projectDir)
-	for current != "." && current != string(filepath.Separator) {
+	for {
 		if _, err := os.Stat(filepath.Join(current, ".git")); err == nil {
 			return current
 		}
@@ -1110,6 +1110,13 @@ func projectRootForCodex(projectDir string) string {
 			break
 		}
 		current = parent
+	}
+	return ""
+}
+
+func projectRootForCodex(projectDir string) string {
+	if root := codexGitRoot(projectDir); root != "" {
+		return root
 	}
 	return filepath.Clean(projectDir)
 }
@@ -1276,13 +1283,15 @@ func (s *Server) GetCodexDiagnostics(w http.ResponseWriter, r *http.Request) {
 
 	projectDir := filepath.Clean(app.Project.Path)
 	diagnostics := &api.CodexDiagnostics{
-		Project:      app.Project.Name,
-		FetchedAt:    time.Now().UTC(),
-		ConfigFiles:  []api.CodexConfigFile{},
-		Instructions: []api.CodexInstructionFile{},
-		Skills:       []api.CodexSkill{},
-		McpServers:   []api.CodexMCPServer{},
-		Errors:       []api.CodexDiagnosticError{},
+		Project:          app.Project.Name,
+		WorkingDirectory: projectDir,
+		GitRoot:          codexGitRoot(projectDir),
+		FetchedAt:        time.Now().UTC(),
+		ConfigFiles:      []api.CodexConfigFile{},
+		Instructions:     []api.CodexInstructionFile{},
+		Skills:           []api.CodexSkill{},
+		McpServers:       []api.CodexMCPServer{},
+		Errors:           []api.CodexDiagnosticError{},
 		Codex: api.CodexRuntime{
 			Status:        "unavailable",
 			FeatureFlags:  []string{},

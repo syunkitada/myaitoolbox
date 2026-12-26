@@ -179,10 +179,13 @@ type CodexDiagnosticError struct {
 
 // CodexDiagnostics defines model for CodexDiagnostics.
 type CodexDiagnostics struct {
-	Codex        CodexRuntime           `json:"codex"`
-	ConfigFiles  []CodexConfigFile      `json:"config_files"`
-	Errors       []CodexDiagnosticError `json:"errors"`
-	FetchedAt    time.Time              `json:"fetched_at"`
+	Codex       CodexRuntime           `json:"codex"`
+	ConfigFiles []CodexConfigFile      `json:"config_files"`
+	Errors      []CodexDiagnosticError `json:"errors"`
+	FetchedAt   time.Time              `json:"fetched_at"`
+
+	// GitRoot Absolute nearest ancestor containing .git, or an empty string when none is found
+	GitRoot      string                 `json:"git_root"`
 	Instructions []CodexInstructionFile `json:"instructions"`
 	McpServers   []CodexMCPServer       `json:"mcp_servers"`
 	Project      string                 `json:"project"`
@@ -190,6 +193,9 @@ type CodexDiagnostics struct {
 
 	// SkillsTruncated Whether one or more standard Skill roots contained more entries than the response limit
 	SkillsTruncated bool `json:"skills_truncated"`
+
+	// WorkingDirectory Absolute directory used as the current working directory for Codex commands and threads
+	WorkingDirectory string `json:"working_directory"`
 }
 
 // CodexInstructionFile defines model for CodexInstructionFile.

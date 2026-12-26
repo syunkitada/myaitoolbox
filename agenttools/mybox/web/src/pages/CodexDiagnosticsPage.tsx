@@ -425,6 +425,14 @@ export function CodexDiagnosticsPage() {
     void refresh()
   }, [refresh])
 
+  const projectDetails: Array<[string, string]> = [
+    ['Project', diagnostics?.project ?? ''],
+    ['Working directory', diagnostics?.working_directory ?? ''],
+  ]
+  if (diagnostics?.git_root && diagnostics.git_root !== diagnostics.working_directory) {
+    projectDetails.push(['Git root', diagnostics.git_root])
+  }
+
   return (
     <div className="mx-auto max-w-[1280px] space-y-6 p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -462,63 +470,67 @@ export function CodexDiagnosticsPage() {
             </div>
           )}
 
-          <Card>
-            <CardHeader className="flex flex-row items-start justify-between gap-4">
-              <div>
-                <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4" /> Codex runtime</CardTitle>
-                <CardDescription>Collected at {new Date(diagnostics.fetched_at).toLocaleString()}</CardDescription>
-              </div>
-              <StatusBadge status={diagnostics.codex.status} />
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {diagnostics.codex.status_reasons.length > 0 && (
-                <div
-                  role="alert"
-                  className={cn(
-                    'rounded-md border px-3.5 py-3 text-sm',
-                    diagnostics.codex.status === 'error'
-                      ? 'border-red-200 bg-red-50 text-red-900'
-                      : 'border-amber-200 bg-amber-50 text-amber-900',
-                  )}
-                >
-                  <div className="font-medium">Why this is {diagnostics.codex.status}</div>
-                  <ul className="mt-2 list-disc space-y-1 pl-5">
-                    {diagnostics.codex.status_reasons.map((reason) => <li key={reason}>{reason}</li>)}
-                  </ul>
-                </div>
-              )}
-              <DetailList values={[
-                ['Available', diagnostics.codex.available ? 'Yes' : 'No'],
-                ['Version', diagnostics.codex.version],
-                ['Executable', diagnostics.codex.executable_path],
-                ['App server', diagnostics.codex.app_server_version],
-                ['App server status', diagnostics.codex.app_server_status],
-                ['Authentication', diagnostics.codex.authenticated == null ? 'Unknown' : diagnostics.codex.authenticated ? 'Configured' : 'Not configured'],
-                ['Auth mode', diagnostics.codex.auth_mode],
-                ['Model', diagnostics.codex.model],
-                ['Provider', diagnostics.codex.model_provider],
-                ['Reasoning effort', diagnostics.codex.reasoning_effort],
-                ['Sandbox', diagnostics.codex.sandbox_mode],
-                ['Approval policy', diagnostics.codex.approval_policy],
-              ]} />
-              <div>
-                <div className="mb-2 text-xs text-muted-foreground">Enabled feature flags</div>
-                {diagnostics.codex.feature_flags.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {diagnostics.codex.feature_flags.map((feature) => <Badge key={feature} variant="outline">{feature}</Badge>)}
-                  </div>
-                ) : <EmptyState>No enabled feature flags reported.</EmptyState>}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Tabs defaultValue="config" className="space-y-4">
-            <TabsList>
+          <Tabs defaultValue="runtime" className="space-y-4">
+            <TabsList className="max-w-full overflow-x-auto">
+              <TabsTrigger value="runtime"><ShieldCheck className="size-4" /> Codex runtime</TabsTrigger>
               <TabsTrigger value="config"><FileCog className="size-4" /> Config</TabsTrigger>
               <TabsTrigger value="instructions"><KeyRound className="size-4" /> Instructions</TabsTrigger>
               <TabsTrigger value="skills"><Sparkles className="size-4" /> Skills</TabsTrigger>
               <TabsTrigger value="mcp"><Server className="size-4" /> MCP</TabsTrigger>
             </TabsList>
+
+            <TabsContent value="runtime">
+              <Card>
+                <CardHeader className="flex flex-row items-start justify-between gap-4">
+                  <div>
+                    <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4" /> Codex runtime</CardTitle>
+                    <CardDescription>Collected at {new Date(diagnostics.fetched_at).toLocaleString()}</CardDescription>
+                  </div>
+                  <StatusBadge status={diagnostics.codex.status} />
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <DetailList values={projectDetails} />
+                  {diagnostics.codex.status_reasons.length > 0 && (
+                    <div
+                      role="alert"
+                      className={cn(
+                        'rounded-md border px-3.5 py-3 text-sm',
+                        diagnostics.codex.status === 'error'
+                          ? 'border-red-200 bg-red-50 text-red-900'
+                          : 'border-amber-200 bg-amber-50 text-amber-900',
+                      )}
+                    >
+                      <div className="font-medium">Why this is {diagnostics.codex.status}</div>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {diagnostics.codex.status_reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                      </ul>
+                    </div>
+                  )}
+                  <DetailList values={[
+                    ['Available', diagnostics.codex.available ? 'Yes' : 'No'],
+                    ['Version', diagnostics.codex.version],
+                    ['Executable', diagnostics.codex.executable_path],
+                    ['App server', diagnostics.codex.app_server_version],
+                    ['App server status', diagnostics.codex.app_server_status],
+                    ['Authentication', diagnostics.codex.authenticated == null ? 'Unknown' : diagnostics.codex.authenticated ? 'Configured' : 'Not configured'],
+                    ['Auth mode', diagnostics.codex.auth_mode],
+                    ['Model', diagnostics.codex.model],
+                    ['Provider', diagnostics.codex.model_provider],
+                    ['Reasoning effort', diagnostics.codex.reasoning_effort],
+                    ['Sandbox', diagnostics.codex.sandbox_mode],
+                    ['Approval policy', diagnostics.codex.approval_policy],
+                  ]} />
+                  <div>
+                    <div className="mb-2 text-xs text-muted-foreground">Enabled feature flags</div>
+                    {diagnostics.codex.feature_flags.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {diagnostics.codex.feature_flags.map((feature) => <Badge key={feature} variant="outline">{feature}</Badge>)}
+                      </div>
+                    ) : <EmptyState>No enabled feature flags reported.</EmptyState>}
+                  </div>
+                </CardContent>
+              </Card>
+            </TabsContent>
 
             <TabsContent value="config">
               <Card>
