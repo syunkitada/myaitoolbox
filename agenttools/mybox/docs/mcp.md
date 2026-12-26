@@ -10,7 +10,7 @@ myboxには、内部ブラウザをagentから操作するMCPサーバー`mymcps
 
 ## Codexが使うMCPサーバーの診断
 
-AgentのCodex Diagnostics画面はCodex CLIの設定情報からMCPサーバー名、scope、source、transport、command、status、auth status等を表示します。これは設定状態の読み取りであり、サーバープロセスを起動したり接続確認したりする機能ではありません。診断画面の説明は[利用ガイド](./user-guide.md#機能)を参照してください。
+ProjectタブのCodex Diagnostics画面はCodex CLIの設定情報からMCPサーバー名、scope、source、transport、command、status、auth status等を表示します。これは設定状態の読み取りであり、Agent操作やサーバープロセスの起動、接続確認を行う機能ではありません。診断画面の説明は[利用ガイド](./user-guide.md#機能)を参照してください。
 
 ## 関連箇所
 

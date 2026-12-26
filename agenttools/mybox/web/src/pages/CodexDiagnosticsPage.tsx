@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { Bot, ChevronDown, ChevronRight, File, FileCog, Folder, KeyRound, Link2, RefreshCw, Server, ShieldCheck, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, File, FileCog, Folder, KeyRound, Link2, RefreshCw, Server, ShieldCheck, Sparkles } from 'lucide-react'
 import { api, CodexDiagnosticContentKind, CodexDiagnostics, CodexSkill, CodexSkillFile } from '../api/client'
 import { getProject } from '../utils/routes'
 import { Badge } from '../components/ui/badge'
@@ -449,8 +449,8 @@ export function CodexDiagnosticsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Bot className="size-6" />
-            Agent
+            <Folder className="size-6" />
+            Project
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Read-only Codex CLI configuration and availability diagnostics for {display(project)}.

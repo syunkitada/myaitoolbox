@@ -23,7 +23,7 @@ import { StatusDot } from './components/herdr-status'
 import { DialogsProvider } from './components/AppDialogs'
 import { FileExecutionProvider } from './state/fileExecution'
 import { HerdrPage } from './pages/HerdrPage'
-import { Bot, Folder, GitBranch, Globe, PanelsTopLeft, SquareKanban, TerminalSquare } from 'lucide-react'
+import { Folder, FolderGit2, GitBranch, Globe, PanelsTopLeft, SquareKanban, TerminalSquare } from 'lucide-react'
 
 import { dispatchNavAction } from './lib/nav-actions'
 import { cn } from '@/lib/utils'
@@ -227,7 +227,7 @@ export default function App() {
     { to: projectUrl('/board'), label: 'Board', icon: SquareKanban, active: pathname === projectUrl('/board') },
     { to: projectUrl('/git'), label: 'Git', icon: GitBranch, active: pathname === projectUrl('/git') },
     { to: projectUrl('/herdr'), label: 'Herdr', icon: PanelsTopLeft, active: pathname === projectUrl('/herdr') },
-    { to: projectUrl('/agent'), label: 'Agent', icon: Bot, active: pathname === projectUrl('/agent') },
+    { to: projectUrl('/agent'), label: 'Project', icon: FolderGit2, active: pathname === projectUrl('/agent') },
   ]
 
   return (
