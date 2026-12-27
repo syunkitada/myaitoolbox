@@ -26,6 +26,7 @@ const threads = [{
   updated_at: 1_800_000_100,
   status: 'idle',
   model: 'gpt-5-codex',
+  cwd: '/workspace/demo/task-dir',
 }]
 
 function renderCodexChat(
@@ -128,6 +129,7 @@ describe('CodexChat', () => {
     await selectThread()
 
     expect(await screen.findByText('Update the sidebar')).toBeInTheDocument()
+    expect(screen.getByText('作業ディレクトリ: task-dir')).toHaveAttribute('title', '/workspace/demo/task-dir')
     expect(screen.getByTestId('codex-chat-conversation').querySelector('.markdown-body')).toHaveTextContent('I will update the sidebar.')
     expect(await screen.findByRole('button', { name: 'Codexを停止' })).toBeInTheDocument()
     expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-1', { limit: 50 }, 'demo')

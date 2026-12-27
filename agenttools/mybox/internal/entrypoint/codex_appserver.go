@@ -2664,5 +2664,5 @@ func summarizeCodexThread(thread codexThreadRecord) api.CodexThread {
 	if thread.Model != nil {
 		model = *thread.Model
 	}
-	return api.CodexThread{ThreadId: thread.ID, Title: title, Preview: thread.Preview, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Status: status, Model: model}
+	return api.CodexThread{ThreadId: thread.ID, Title: title, Preview: thread.Preview, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Status: status, Model: model, Cwd: &thread.CWD}
 }

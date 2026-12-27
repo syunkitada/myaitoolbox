@@ -2240,6 +2240,9 @@ components:
           type: string
         model:
           type: string
+        cwd:
+          type: string
+          description: Conversation working directory.
     CodexThreadList:
       type: object
       required: [threads, truncated]

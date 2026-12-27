@@ -33,6 +33,12 @@ function codexReasoningEffort(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function codexWorkingDirectoryName(path: string | undefined): string {
+  if (!path) return ''
+  const normalized = path.replace(/[\\/]+$/u, '')
+  return normalized.split(/[\\/]/u).at(-1) ?? ''
+}
+
 function isCodexReasoningEffort(value: string): value is CodexReasoningEffort {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh'
 }
@@ -2707,6 +2713,11 @@ export function CodexChat({
                       : socketConnecting && reconnectAttempt > 0 ? `自動再接続中… (${reconnectAttempt}/${CODEX_RECONNECT_DELAYS_MS.length})`
                         : socketConnecting ? '接続中…' : '切断中'}
           </div>
+          {codexWorkingDirectoryName(selectedThread.cwd) && (
+            <div className="truncate text-[10px] text-muted-foreground" title={selectedThread.cwd}>
+              作業ディレクトリ: {codexWorkingDirectoryName(selectedThread.cwd)}
+            </div>
+          )}
         </div>
         <Button
           size="icon-xs"

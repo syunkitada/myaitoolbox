@@ -285,13 +285,16 @@ type CodexSkillFileList struct {
 
 // CodexThread defines model for CodexThread.
 type CodexThread struct {
-	CreatedAt int64  `json:"created_at"`
-	Model     string `json:"model"`
-	Preview   string `json:"preview"`
-	Status    string `json:"status"`
-	ThreadId  string `json:"thread_id"`
-	Title     string `json:"title"`
-	UpdatedAt int64  `json:"updated_at"`
+	CreatedAt int64 `json:"created_at"`
+
+	// Cwd Conversation working directory.
+	Cwd       *string `json:"cwd,omitempty"`
+	Model     string  `json:"model"`
+	Preview   string  `json:"preview"`
+	Status    string  `json:"status"`
+	ThreadId  string  `json:"thread_id"`
+	Title     string  `json:"title"`
+	UpdatedAt int64   `json:"updated_at"`
 }
 
 // CodexThreadHistory defines model for CodexThreadHistory.

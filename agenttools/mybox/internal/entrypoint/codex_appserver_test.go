@@ -283,6 +283,9 @@ func TestGetCodexThreadHistoryDoesNotResumeActiveThread(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), `"turn-1"`) {
 		t.Fatalf("history response did not contain the stored turn: %s", recorder.Body.String())
 	}
+	if !strings.Contains(recorder.Body.String(), `"cwd":"`+app.Project.Path+`"`) {
+		t.Fatalf("history response did not include the conversation working directory: %s", recorder.Body.String())
+	}
 }
 
 func TestCodexThreadStreamReportsWriterConflict(t *testing.T) {

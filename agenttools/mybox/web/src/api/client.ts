@@ -484,6 +484,7 @@ export interface CodexThread {
   updated_at: number
   status: string
   model: string
+  cwd?: string
 }
 
 export interface CodexThreadList {
