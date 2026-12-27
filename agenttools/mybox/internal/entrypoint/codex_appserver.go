@@ -1994,6 +1994,7 @@ type codexClientMessage struct {
 	Type              string          `json:"type"`
 	Text              string          `json:"text"`
 	Images            []string        `json:"images"`
+	CWD               string          `json:"cwd"`
 	Mode              string          `json:"mode"`
 	Model             string          `json:"model"`
 	ReasoningEffort   string          `json:"reasoning_effort"`
@@ -2043,7 +2044,15 @@ func (s *Server) handleCodexClientMessageWithResult(ctx context.Context, p *code
 		if latest.Status == "inProgress" {
 			_, err = p.request(ctx, "turn/steer", map[string]any{"threadId": key.thread, "expectedTurnId": latest.ID, "input": input})
 		} else {
-			_, err = p.request(ctx, "turn/start", map[string]any{"threadId": key.thread, "input": input})
+			params := map[string]any{"threadId": key.thread, "input": input}
+			if cwd := strings.TrimSpace(request.CWD); cwd != "" {
+				resolvedCWD, err := resolveCodexWorkingDirectory(projectDir, cwd)
+				if err != nil {
+					return nil, err
+				}
+				params["cwd"] = resolvedCWD
+			}
+			_, err = p.request(ctx, "turn/start", params)
 			if err == nil {
 				s.codexAppServer.markThreadMaterialized(p, key)
 			}
@@ -2237,6 +2246,29 @@ func (s *Server) handleCodexClientMessageWithResult(ctx context.Context, p *code
 	default:
 		return nil, errors.New("unsupported Codex control message")
 	}
+}
+
+func resolveCodexWorkingDirectory(projectDir, candidate string) (string, error) {
+	candidate = strings.TrimSpace(candidate)
+	if !filepath.IsAbs(candidate) {
+		return "", errors.New("codex working directory must be an absolute path")
+	}
+	path, err := filepath.Abs(filepath.Clean(candidate))
+	if err != nil {
+		return "", errors.New("codex working directory is invalid")
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", errors.New("codex working directory must exist")
+	}
+	info, err := os.Stat(resolved)
+	if err != nil || !info.IsDir() {
+		return "", errors.New("codex working directory must be an existing directory")
+	}
+	if !codexPathWithinProject(projectDir, resolved) {
+		return "", errors.New("codex working directory must be within the current project")
+	}
+	return resolved, nil
 }
 
 type codexLatestTurn struct {

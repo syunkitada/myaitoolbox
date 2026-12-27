@@ -22,6 +22,7 @@ type PendingInitialPrompt = {
   threadId: string
   type: 'plan_handoff'
   text: string
+  cwd?: string
   attempted: boolean
   inFlight: boolean
   exceedsMessageLimit?: boolean
@@ -65,13 +66,13 @@ const CODEX_RECONNECT_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000]
 const CODEX_MAX_WS_CLIENT_MESSAGE_BYTES = 10 * 1024 * 1024
 const CODEX_PLAN_HANDOFF_TOO_LARGE_ERROR = '計画がWebSocketの送信上限（10 MiB）を超えています。新しい会話へ引き継げないため、元の会話で実装してください。'
 
-function planHandoffPayload(message: Pick<PendingInitialPrompt, 'type' | 'text'>): string | null {
+function planHandoffPayload(message: Pick<PendingInitialPrompt, 'type' | 'text' | 'cwd'>): string | null {
   const payload = JSON.stringify(message)
   if (new TextEncoder().encode(payload).byteLength > CODEX_MAX_WS_CLIENT_MESSAGE_BYTES) return null
   return payload
 }
 
-function sendPlanHandoff(socket: WebSocket, message: Pick<PendingInitialPrompt, 'type' | 'text'>): boolean {
+function sendPlanHandoff(socket: WebSocket, message: Pick<PendingInitialPrompt, 'type' | 'text' | 'cwd'>): boolean {
   const payload = planHandoffPayload(message)
   if (payload === null) return false
   socket.send(payload)
@@ -84,6 +85,27 @@ function codexRecentCommandsStorageKey(project: string): string {
 
 function dismissedPlanPromptStorageKey(project: string, threadId: string): string {
   return `mybox.codex.dismissed-plan-prompt.v1:${encodeURIComponent(project)}:${encodeURIComponent(threadId)}`
+}
+
+function codexWorkingDirectoryStorageKey(project: string, threadId: string): string {
+  return `mybox.codex.working-directory.v1:${encodeURIComponent(project)}:${encodeURIComponent(threadId)}`
+}
+
+function readCodexWorkingDirectoryOverride(project: string, threadId: string): string | null {
+  try {
+    const value = window.localStorage.getItem(codexWorkingDirectoryStorageKey(project, threadId))?.trim()
+    return value || null
+  } catch {
+    return null
+  }
+}
+
+function writeCodexWorkingDirectoryOverride(project: string, threadId: string, cwd: string): void {
+  try {
+    window.localStorage.setItem(codexWorkingDirectoryStorageKey(project, threadId), cwd)
+  } catch {
+    // Keep the override in component state when browser storage is unavailable.
+  }
 }
 
 function readDismissedPlanPromptTurnId(project: string, threadId: string): string | null {
@@ -140,6 +162,7 @@ function clearCodexThreadStorage(project: string, threadId: string): void {
   try {
     window.localStorage.removeItem(codexDelegatedSessionStorageKey(project, threadId))
     window.localStorage.removeItem(dismissedPlanPromptStorageKey(project, threadId))
+    window.localStorage.removeItem(codexWorkingDirectoryStorageKey(project, threadId))
   } catch {
     // Deleted sessions remain usable even when browser storage cannot be cleared.
   }
@@ -1152,6 +1175,13 @@ export function CodexChat({
   const { confirm, prompt } = useDialogs()
   const [threads, setThreads] = useState<CodexThread[]>([])
   const [selectedThread, setSelectedThread] = useState<CodexThread | null>(null)
+  const [workingDirectoryOverrides, setWorkingDirectoryOverrides] = useState<Record<string, string>>({})
+  const workingDirectoryOverridesRef = useRef<Record<string, string>>({})
+  const selectedThreadStorageKey = selectedThread ? codexWorkingDirectoryStorageKey(project, selectedThread.thread_id) : ''
+  const workingDirectoryOverride = selectedThread
+    ? workingDirectoryOverrides[selectedThreadStorageKey] ?? readCodexWorkingDirectoryOverride(project, selectedThread.thread_id)
+    : null
+  const workingDirectory = workingDirectoryOverride ?? selectedThread?.cwd ?? ''
   const [turns, setTurns] = useState<CodexTurn[]>([])
   const [pendingRequests, setPendingRequests] = useState<ApprovalRequest[]>([])
   const [busyRequests, setBusyRequests] = useState<Set<string>>(() => new Set())
@@ -1160,7 +1190,12 @@ export function CodexChat({
   const [skillQuery, setSkillQuery] = useState<{ start: number; end: number; query: string } | null>(null)
   const [selectedSkillIndex, setSelectedSkillIndex] = useState(0)
   const [imageAttachments, setImageAttachments] = useState<Array<{ id: string; data: string; name: string }>>([])
-  const attachmentMessageBytes = new TextEncoder().encode(JSON.stringify({ type: 'prompt', text: draft.trim(), images: imageAttachments.map(({ data }) => data) })).byteLength
+  const attachmentMessageBytes = new TextEncoder().encode(JSON.stringify({
+    type: 'prompt',
+    text: draft.trim(),
+    images: imageAttachments.map(({ data }) => data),
+    ...(workingDirectoryOverride ? { cwd: workingDirectory } : {}),
+  })).byteLength
   const attachmentWarning = attachmentMessageBytes > CODEX_IMAGE_MESSAGE_LIMIT_BYTES
     ? '送信メッセージが10 MiBを超えています。画像を減らすか小さくしてください。'
     : null
@@ -1818,7 +1853,9 @@ export function CodexChat({
               planImplementationPendingRef.current = 'prompt'
               setControlBusy(true)
               setSending(true)
-              socket.send(JSON.stringify({ type: 'prompt', text: 'Implement the plan.' }))
+              const cwd = workingDirectoryOverridesRef.current[codexWorkingDirectoryStorageKey(project, thread.thread_id)]
+                ?? readCodexWorkingDirectoryOverride(project, thread.thread_id)
+              socket.send(JSON.stringify({ type: 'prompt', text: 'Implement the plan.', ...(cwd ? { cwd } : {}) }))
               window.setTimeout(() => setSending(false), 500)
             } else {
               planImplementationPendingRef.current = null
@@ -1972,7 +2009,7 @@ export function CodexChat({
     }
   }, [clearAsyncQuestionReplies])
 
-  const createThread = useCallback(async (initialPrompt?: { type: 'plan_handoff'; text: string }) => {
+  const createThread = useCallback(async (initialPrompt?: { type: 'plan_handoff'; text: string; cwd?: string }) => {
     if (creating) return
     setCreating(true)
     setError(null)
@@ -2012,7 +2049,10 @@ export function CodexChat({
   const sendText = useCallback((text: string, clearDraft: boolean): boolean => {
     const message = text.trim()
     const socket = socketRef.current
-    const messageBytes = new TextEncoder().encode(JSON.stringify({ type: 'prompt', text: message, images: imageAttachments.map(({ data }) => data) })).byteLength
+    const payload: { type: string; text: string; images?: string[]; cwd?: string } = { type: 'prompt', text: message }
+    if (imageAttachments.length > 0) payload.images = imageAttachments.map(({ data }) => data)
+    if (workingDirectoryOverride) payload.cwd = workingDirectory
+    const messageBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
     if (messageBytes > CODEX_IMAGE_MESSAGE_LIMIT_BYTES) return false
     if ((!message && imageAttachments.length === 0) || !socket || socket.readyState !== WebSocket.OPEN || sending) return false
     setSending(true)
@@ -2024,8 +2064,6 @@ export function CodexChat({
       pendingInitialPromptRef.current = null
       setInitialPromptRetryThreadId(null)
     }
-    const payload: { type: string; text: string; images?: string[] } = { type: 'prompt', text: message }
-    if (imageAttachments.length > 0) payload.images = imageAttachments.map(({ data }) => data)
     socket.send(JSON.stringify(payload))
     if (clearDraft) {
       setDraft('')
@@ -2034,14 +2072,27 @@ export function CodexChat({
     }
     window.setTimeout(() => setSending(false), 500)
     return true
-  }, [imageAttachments, sending])
+  }, [imageAttachments, sending, workingDirectory, workingDirectoryOverride])
+
+  const changeWorkingDirectory = useCallback(async () => {
+    if (!selectedThread) return
+    const next = await prompt('Codexの作業ディレクトリ（現在のプロジェクト内にある絶対パス。実行中のターンには反映されません）', workingDirectory)
+    const cwd = next?.trim()
+    if (!cwd || cwd === workingDirectory) return
+    writeCodexWorkingDirectoryOverride(project, selectedThread.thread_id, cwd)
+    const nextOverrides = { ...workingDirectoryOverridesRef.current, [selectedThreadStorageKey]: cwd }
+    workingDirectoryOverridesRef.current = nextOverrides
+    setWorkingDirectoryOverrides(nextOverrides)
+    setSelectedThread((current) => current?.thread_id === selectedThread.thread_id ? { ...current, cwd } : current)
+    setThreads((current) => current.map((thread) => thread.thread_id === selectedThread.thread_id ? { ...thread, cwd } : thread))
+  }, [project, prompt, selectedThread, selectedThreadStorageKey, workingDirectory])
 
   const sendAsyncQuestionReplies = useCallback((replies: AsyncQuestionReply[], onResult: (accepted: boolean) => void): boolean => {
     const socket = socketRef.current
     if (replies.length === 0 || !connected || sending || asyncQuestionReplyCallbacksRef.current.size > 0 || !socket || socket.readyState !== WebSocket.OPEN) return false
     const text = asyncQuestionReplyText(replies)
     const requestId = `async-question-${Date.now()}-${++controlRequestSequenceRef.current}`
-    const payload = JSON.stringify({ type: 'prompt', text, request_id: requestId })
+    const payload = JSON.stringify({ type: 'prompt', text, request_id: requestId, ...(workingDirectoryOverride ? { cwd: workingDirectory } : {}) })
     if (new TextEncoder().encode(payload).byteLength > CODEX_MAX_WS_CLIENT_MESSAGE_BYTES) {
       setError('回答がWebSocketの送信上限（10 MiB）を超えています。短くして再送してください。')
       return false
@@ -2070,7 +2121,7 @@ export function CodexChat({
     }
     window.setTimeout(() => setSending(false), 500)
     return true
-  }, [connected, resolveAsyncQuestionReply, sending])
+  }, [connected, resolveAsyncQuestionReply, sending, workingDirectory, workingDirectoryOverride])
 
   const sendControl = useCallback((type: string, payload: JsonObject = {}) => {
     const socket = socketRef.current
@@ -2151,22 +2202,30 @@ export function CodexChat({
     setControlBusy(true)
     setError(null)
     setSending(true)
-    socket.send(JSON.stringify({ type: 'prompt', text: 'Implement the plan.' }))
+    socket.send(JSON.stringify({
+      type: 'prompt',
+      text: 'Implement the plan.',
+      ...(workingDirectoryOverride ? { cwd: workingDirectory } : {}),
+    }))
     window.setTimeout(() => setSending(false), 500)
-  }, [sendControl])
+  }, [sendControl, workingDirectory, workingDirectoryOverride])
 
   const implementPlanInFreshContext = useCallback((turnId: string) => {
     const latestTurn = turnsRef.current[turnsRef.current.length - 1]
     if (creating || turnIsActive(turnsRef.current) || latestTurn?.id !== turnId || latestTurn.status !== 'completed') return
     const planText = turnPlanText(latestTurn)
     if (!planText) return
-    const handoff = { type: 'plan_handoff' as const, text: `${PLAN_IMPLEMENTATION_CLEAR_CONTEXT_PREFIX}\n\n${planText}` }
+    const handoff = {
+      type: 'plan_handoff' as const,
+      text: `${PLAN_IMPLEMENTATION_CLEAR_CONTEXT_PREFIX}\n\n${planText}`,
+      ...(workingDirectoryOverride ? { cwd: workingDirectory } : {}),
+    }
     if (planHandoffPayload(handoff) === null) {
       setError(CODEX_PLAN_HANDOFF_TOO_LARGE_ERROR)
       return
     }
     void createThread(handoff)
-  }, [createThread, creating])
+  }, [createThread, creating, workingDirectory, workingDirectoryOverride])
 
   const retryInitialPrompt = useCallback(() => {
     const pending = pendingInitialPromptRef.current
@@ -2713,9 +2772,21 @@ export function CodexChat({
                       : socketConnecting && reconnectAttempt > 0 ? `自動再接続中… (${reconnectAttempt}/${CODEX_RECONNECT_DELAYS_MS.length})`
                         : socketConnecting ? '接続中…' : '切断中'}
           </div>
-          {codexWorkingDirectoryName(selectedThread.cwd) && (
-            <div className="truncate text-[10px] text-muted-foreground" title={selectedThread.cwd}>
-              作業ディレクトリ: {codexWorkingDirectoryName(selectedThread.cwd)}
+          {workingDirectory && (
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="truncate text-[10px] text-muted-foreground" title={workingDirectory}>
+                作業ディレクトリ: {codexWorkingDirectoryName(workingDirectory)}
+              </div>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="shrink-0 cursor-pointer"
+                onClick={() => void changeWorkingDirectory()}
+                aria-label="Codexの作業ディレクトリを変更"
+                title="Codexの作業ディレクトリを変更"
+              >
+                <Pencil />
+              </Button>
             </div>
           )}
         </div>

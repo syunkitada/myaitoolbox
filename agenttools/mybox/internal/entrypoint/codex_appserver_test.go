@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -266,6 +267,97 @@ func TestIsCodexActiveWriterConflict(t *testing.T) {
 	}
 	if isCodexActiveWriterConflict(errors.New("codex app-server: thread not found")) {
 		t.Fatal("unrelated app-server errors should not be treated as writer conflicts")
+	}
+}
+
+func TestResolveCodexWorkingDirectory(t *testing.T) {
+	projectDir := t.TempDir()
+	childDir := filepath.Join(projectDir, "web")
+	if err := os.Mkdir(childDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	filePath := filepath.Join(projectDir, "README.md")
+	if err := os.WriteFile(filePath, []byte("readme"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := resolveCodexWorkingDirectory(projectDir, childDir)
+	if err != nil || got != childDir {
+		t.Fatalf("resolveCodexWorkingDirectory() = %q, %v; want %q, nil", got, err, childDir)
+	}
+	for _, candidate := range []string{t.TempDir(), filePath, filepath.Join(projectDir, "missing"), "web"} {
+		if _, err := resolveCodexWorkingDirectory(projectDir, candidate); err == nil {
+			t.Errorf("resolveCodexWorkingDirectory(%q) succeeded, want an error", candidate)
+		}
+	}
+}
+
+func TestCodexPromptStartsTurnInRequestedWorkingDirectory(t *testing.T) {
+	server, app := newTestServer(t)
+	childDir := filepath.Join(app.Project.Path, "web")
+	if err := os.Mkdir(childDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Close() }()
+	defer func() { _ = writer.Close() }()
+	process := &codexAppServerProcess{
+		stdin:   writer,
+		done:    make(chan struct{}),
+		pending: make(map[string]chan codexRPCResult),
+		manager: server.codexAppServer,
+	}
+	requests := make(chan error, 1)
+	go func() {
+		lines := bufio.NewReader(reader)
+		for index := 0; index < 2; index++ {
+			line, readErr := lines.ReadBytes('\n')
+			if readErr != nil {
+				requests <- readErr
+				return
+			}
+			var request struct {
+				ID     json.RawMessage `json:"id"`
+				Method string          `json:"method"`
+				Params struct {
+					CWD string `json:"cwd"`
+				} `json:"params"`
+			}
+			if err := json.Unmarshal(line, &request); err != nil {
+				requests <- err
+				return
+			}
+			result := json.RawMessage(`{"data":[]}`)
+			if request.Method == "turn/start" {
+				if request.Params.CWD != childDir {
+					requests <- fmt.Errorf("turn/start cwd = %q, want %q", request.Params.CWD, childDir)
+					return
+				}
+				result = json.RawMessage(`{}`)
+			}
+			response, marshalErr := json.Marshal(codexRPCMessage{ID: request.ID, Result: result})
+			if marshalErr != nil {
+				requests <- marshalErr
+				return
+			}
+			process.handleRPCMessage(response)
+		}
+		requests <- nil
+	}()
+
+	_, err = server.handleCodexClientMessageWithResult(context.Background(), process, codexThreadKey{project: app.Project.Name, thread: "thread-1"}, app.Project.Path, codexClientMessage{
+		Type: "prompt",
+		Text: "Run the web checks",
+		CWD:  childDir,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-requests; err != nil {
+		t.Fatal(err)
 	}
 }
 

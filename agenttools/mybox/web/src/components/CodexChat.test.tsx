@@ -92,6 +92,7 @@ describe('CodexChat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.removeItem('mybox.codex.notifications.enabled.v1')
+    localStorage.removeItem('mybox.codex.working-directory.v1:demo:thread-1')
     MockWebSocket.latest = undefined
     vi.mocked(api.listProjects).mockResolvedValue([{ name: 'demo', path: '/workspace/demo' }])
     vi.mocked(api.getGitWorktrees).mockResolvedValue([
@@ -615,6 +616,31 @@ describe('CodexChat', () => {
     expect(fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true })).toBe(false)
     await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({ type: 'prompt', text: 'draft message' })))
     expect(composer).toHaveValue('')
+  })
+
+  it('changes the working directory for the selected Codex conversation', async () => {
+    renderCodexChat()
+    await selectThread()
+    await screen.findByText(/I will update the/)
+
+    const socket = MockWebSocket.latest
+    await act(async () => socket?.emit({ type: 'ready' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Codexの作業ディレクトリを変更' }))
+    const pathInput = await screen.findByTestId('app-dialog-input')
+    fireEvent.change(pathInput, { target: { value: '/workspace/demo/web' } })
+    fireEvent.click(screen.getByTestId('app-dialog-ok'))
+
+    expect(await screen.findByText('作業ディレクトリ: web')).toHaveAttribute('title', '/workspace/demo/web')
+    const composer = screen.getByRole('textbox', { name: 'Codexへのメッセージ' })
+    fireEvent.change(composer, { target: { value: 'Run the web checks' } })
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true })
+
+    await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({
+      type: 'prompt',
+      text: 'Run the web checks',
+      cwd: '/workspace/demo/web',
+    })))
   })
 
   it('sends a selected quick prompt from the Codex command palette', async () => {
