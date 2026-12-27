@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useEffect } from 'react'
-import { BrowserRouter, MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { BrowserRouter, MemoryRouter, useLocation, useNavigate, useParams } from 'react-router-dom'
 import App from './App'
 import { api } from './api/client'
 
@@ -9,6 +9,7 @@ vi.mock('./api/client', () => ({
   api: {
     getMeta: vi.fn(),
     getProjectGitStatus: vi.fn(),
+    getCodexThreadHistory: vi.fn(),
     listFileExecutions: vi.fn().mockResolvedValue([]),
     startFileExecution: vi.fn(),
     stopFileExecution: vi.fn(),
@@ -62,16 +63,22 @@ vi.mock('./components/AgentSidebar', () => ({
     onFocusChange,
     open,
     openAgentPaneId,
+    codexThreadId,
+    mode,
   }: {
     onFocusChange?: (paneId: string | null) => void
     open?: boolean
     openAgentPaneId?: string | null
+    codexThreadId?: string | null
+    mode?: string
   }) => (
     <>
       <button data-testid="agent-sidebar-focus" onClick={() => onFocusChange?.('w1:p2')}>sidebar focus</button>
       <button data-testid="agent-sidebar-blur" onClick={() => onFocusChange?.(null)}>sidebar blur</button>
       <div data-testid="agent-sidebar-open-state">{open ? 'open' : 'closed'}</div>
       <div data-testid="agent-sidebar-selected-pane">{openAgentPaneId ?? 'none'}</div>
+      <div data-testid="agent-sidebar-mode">{mode ?? 'herdr'}</div>
+      <div data-testid="agent-sidebar-codex-thread">{codexThreadId ?? 'none'}</div>
     </>
   ),
 }))
@@ -90,20 +97,16 @@ vi.mock('./hooks/use-herdr', () => ({
 }))
 
 vi.mock('./pages/Dashboard', () => ({
-  Dashboard: ({
-    onOpenAgentPane,
-    openAgentPaneId,
-  }: {
-    onOpenAgentPane?: (paneId: string) => void
-    openAgentPaneId?: string | null
-  }) => (
-    <>
-      <div data-testid="dashboard-open-agent-pane">{openAgentPaneId ?? 'none'}</div>
-      <button data-testid="open-agent-from-viewer" onClick={() => onOpenAgentPane?.('w1:p2')}>
-        open agent from viewer
+  Dashboard: ({ onOpenCodexSession }: {
+    onOpenCodexSession?: (project: string, threadId: string) => void
+  }) => {
+    const { project = 'demo' } = useParams()
+    return (
+      <button data-testid="open-codex-from-viewer" onClick={() => onOpenCodexSession?.(project, 'thread-from-metadata')}>
+        open Codex from viewer
       </button>
-    </>
-  ),
+    )
+  },
 }))
 vi.mock('./pages/GitPage', () => ({ GitPage: () => null }))
 vi.mock('./pages/HerdrPage', () => ({
@@ -242,18 +245,77 @@ describe('App project status refresh', () => {
     expect(screen.getByTestId('app-sidebar-focus')).toHaveTextContent('none')
   })
 
-  it('opens and selects an agent when the Files viewer requests it', () => {
+  it('finds and opens a metadata-linked Codex session from another registered project', async () => {
+    vi.mocked(api.getMeta).mockResolvedValue({ ...meta, projects: ['demo', 'other'] })
+    vi.mocked(api.getCodexThreadHistory)
+      .mockRejectedValueOnce(new Error('conversation not found in this project'))
+      .mockResolvedValueOnce({
+        thread: { thread_id: 'thread-from-metadata', title: 'Task chat', preview: '', created_at: 1, updated_at: 2, status: 'idle', model: 'test' },
+        turns: [],
+        next_cursor: null,
+      })
     render(
       <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
         <App />
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByTestId('open-agent-from-viewer'))
+    await act(async () => {
+      for (let index = 0; index < 10; index += 1) await Promise.resolve()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('open-codex-from-viewer'))
+      for (let index = 0; index < 10; index += 1) await Promise.resolve()
+    })
 
-    expect(screen.getByTestId('agent-sidebar-open-state')).toHaveTextContent('open')
-    expect(screen.getByTestId('agent-sidebar-selected-pane')).toHaveTextContent('w1:p2')
-    expect(screen.getByTestId('dashboard-open-agent-pane')).toHaveTextContent('w1:p2')
+    expect(api.getCodexThreadHistory).toHaveBeenNthCalledWith(1, 'thread-from-metadata', { limit: 1 }, 'demo')
+    expect(api.getCodexThreadHistory).toHaveBeenNthCalledWith(2, 'thread-from-metadata', { limit: 1 }, 'other')
+    const sidebarState = JSON.parse(localStorage.getItem('mybox:agent-sidebar-state') ?? '{}') as Record<string, {
+      mode?: string
+      open?: boolean
+      codexThreadId?: string | null
+    }>
+    expect(sidebarState.other).toMatchObject({
+      mode: 'codex',
+      open: true,
+      codexThreadId: 'thread-from-metadata',
+    })
+  })
+
+  it('uses the current parent project when the conversation is under a registered child project', async () => {
+    window.history.pushState({}, '', '/projects/workspaces/dashboard')
+    vi.mocked(api.getMeta).mockResolvedValue({ ...meta, project: 'workspaces', projects: ['workspaces', 'child-project'] })
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: { thread_id: 'thread-from-metadata', title: 'Task chat', preview: '', created_at: 1, updated_at: 2, status: 'idle', model: 'test' },
+      turns: [],
+      next_cursor: null,
+    })
+    render(
+      <MemoryRouter initialEntries={['/projects/workspaces/dashboard']}>
+        <App />
+      </MemoryRouter>,
+    )
+
+    await act(async () => {
+      for (let index = 0; index < 10; index += 1) await Promise.resolve()
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('open-codex-from-viewer'))
+      for (let index = 0; index < 10; index += 1) await Promise.resolve()
+    })
+
+    expect(api.getCodexThreadHistory).toHaveBeenCalledTimes(1)
+    expect(api.getCodexThreadHistory).toHaveBeenCalledWith('thread-from-metadata', { limit: 1 }, 'workspaces')
+    const sidebarState = JSON.parse(localStorage.getItem('mybox:agent-sidebar-state') ?? '{}') as Record<string, {
+      mode?: string
+      open?: boolean
+      codexThreadId?: string | null
+    }>
+    expect(sidebarState.workspaces).toMatchObject({
+      mode: 'codex',
+      open: true,
+      codexThreadId: 'thread-from-metadata',
+    })
   })
 
   it('uses the saved agent sidebar width before the first layout render', () => {

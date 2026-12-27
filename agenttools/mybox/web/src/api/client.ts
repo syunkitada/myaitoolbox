@@ -917,12 +917,6 @@ export const api = {
       tab,
     }),
 
-  startHerdrFileAgent: (path: string, kind?: string) =>
-    request<{ ok: boolean; agent?: HerdrAgent }>('POST', '/api/herdr/agents/start-file', {
-      path,
-      kind: kind || undefined,
-    }),
-
   startTaskAgent: (taskId: string, opts?: { kind?: string; prompt?: string }) =>
     request<{ ok: boolean; agent?: HerdrAgent; prompt?: string }>(
       'POST',

@@ -1627,27 +1627,18 @@ describe('file viewer comment removal', () => {
   })
 })
 
-describe('task agent controls in file viewer', () => {
+describe('task Codex chat link in file viewer', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
   const taskPath = '_tasks/20260927_demo/notes.md'
-  const overview = {
-    available: true,
-    workspaces: [{ workspace_id: 'w1', label: 'demo', agent_status: 'working' }],
-    agents: [{ name: 'f20260927_demo', workspace_id: 'w1', pane_id: 'w1:p1', status: 'working' }],
-    tabs: [],
-    panes: [],
-  }
+  const metadataPath = '_tasks/20260927_demo/metadata.json'
 
   function renderTaskFile(options: {
-    onOpenAgentPane?: (paneId: string) => void
-    openAgentPaneId?: string | null
+    onOpenCodexSession?: (project: string, threadId: string) => void
     selectedPath?: string
-    withAgent?: boolean
-    agentStatus?: string
-    refreshHerdr?: () => void | Promise<void>
+    metadataContent?: string
   } = {}) {
     vi.spyOn(api, 'listFiles').mockImplementation(async ({ path } = {}) => {
       if (path === '') return [{ path: '_tasks', name: '_tasks', kind: 'dir' }]
@@ -1655,7 +1646,10 @@ describe('task agent controls in file viewer', () => {
       if (path === '_tasks/20260927_demo') return [{ path: taskPath, name: 'notes.md', kind: 'file' }]
       return []
     })
-    vi.spyOn(api, 'getFileContent').mockResolvedValue({ path: taskPath, content: '# Notes' })
+    vi.spyOn(api, 'getFileContent').mockImplementation(async (path) => ({
+      path,
+      content: path === metadataPath ? options.metadataContent ?? '{}' : '# Notes',
+    }))
     vi.spyOn(api, 'recordRecent').mockResolvedValue(undefined)
     vi.spyOn(api, 'getFileGitStatus').mockResolvedValue({})
 
@@ -1671,19 +1665,7 @@ describe('task agent controls in file viewer', () => {
             favorites={[]}
             recentFiles={[]}
             refreshMeta={vi.fn().mockResolvedValue(undefined)}
-            herdrOverview={options.withAgent === false
-              ? { ...overview, agents: [] }
-              : {
-                  ...overview,
-                  agents: overview.agents.map((agent) => ({
-                    ...agent,
-                    status: options.agentStatus ?? agent.status,
-                  })),
-                }}
-            refreshHerdr={options.refreshHerdr}
-            agentSidebarOpen={options.openAgentPaneId != null}
-            openAgentPaneId={options.openAgentPaneId}
-            onOpenAgentPane={options.onOpenAgentPane}
+            onOpenCodexSession={options.onOpenCodexSession}
           />
         ),
       }],
@@ -1697,116 +1679,39 @@ describe('task agent controls in file viewer', () => {
     )
   }
 
-  it('opens the matching task agent from the main viewer', async () => {
-    const onOpenAgentPane = vi.fn()
-    renderTaskFile({ onOpenAgentPane })
+  it('does not show the old Agent button when task metadata has no Codex session', async () => {
+    renderTaskFile()
+    await waitFor(() => expect(api.getFileContent).toHaveBeenCalledWith(metadataPath))
 
-    const button = await screen.findByRole('button', { name: 'Open task agent panel; status: working' })
-    fireEvent.click(button)
-
-    expect(onOpenAgentPane).toHaveBeenCalledWith('w1:p1')
+    expect(screen.queryByTestId('open-task-codex-chat')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /task agent/i })).not.toBeInTheDocument()
   })
 
-  it('opens the matching task agent from the reference viewer too', async () => {
-    const onOpenAgentPane = vi.fn()
-    renderTaskFile({ onOpenAgentPane })
-
-    fireEvent.contextMenu((await screen.findByRole('button', { name: 'notes.md' })).closest('li')!)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Open in reference pane' }))
-
-    const referencePane = await screen.findByTestId('reference-file-viewer-pane')
-    fireEvent.click(within(referencePane).getByRole('button', { name: 'Open task agent panel; status: working' }))
-
-    expect(onOpenAgentPane).toHaveBeenCalledWith('w1:p1')
-  })
-
-  it('shows when the matching task agent is already open', async () => {
-    renderTaskFile({ openAgentPaneId: 'w1:p1', onOpenAgentPane: vi.fn() })
-
-    const button = await screen.findByRole('button', { name: 'Task agent panel open; status: working' })
-    expect(button).toHaveAttribute('aria-pressed', 'true')
-    expect(button).toHaveAttribute('data-agent-state', 'open')
-    expect(button).toHaveAttribute('data-agent-status', 'working')
-    expect(within(button).getByRole('img', { name: 'agent status working' })).toBeInTheDocument()
-    expect(button).not.toHaveTextContent('Agent (Open)')
-  })
-
-  it('does not mark the task agent open when another pane is selected', async () => {
-    renderTaskFile({ openAgentPaneId: 'w1:p2', onOpenAgentPane: vi.fn() })
-
-    const button = await screen.findByRole('button', { name: 'Open task agent panel; status: working' })
-    expect(button).toHaveAttribute('aria-pressed', 'false')
-    expect(button).toHaveAttribute('data-agent-state', 'available')
-    expect(button).toHaveAttribute('data-agent-status', 'working')
-  })
-
-  it('shows the agent status with a colored indicator and no visible text label', async () => {
-    renderTaskFile({ agentStatus: 'blocked', onOpenAgentPane: vi.fn() })
-
-    const button = await screen.findByRole('button', { name: 'Open task agent panel; status: blocked' })
-    expect(button).toHaveAttribute('data-agent-state', 'available')
-    expect(button).toHaveAttribute('data-agent-status', 'blocked')
-    expect(within(button).getByRole('img', { name: 'agent status blocked' })).toBeInTheDocument()
-    expect(button).not.toHaveTextContent('Open task agent panel')
-  })
-
-  it('shows the agent button for the task directory itself', async () => {
-    const onOpenAgentPane = vi.fn()
-    renderTaskFile({ selectedPath: '_tasks/20260927_demo', onOpenAgentPane })
-
-    const button = await screen.findByRole('button', { name: 'Open task agent panel; status: working' })
-    fireEvent.click(button)
-
-    expect(onOpenAgentPane).toHaveBeenCalledWith('w1:p1')
-  })
-
-  it('opens a modal and starts the task agent when no matching agent is running', async () => {
-    const startAgent = vi.spyOn(api, 'startHerdrFileAgent').mockResolvedValue({
-      ok: true,
-      agent: { name: 'f20260927_demo', status: 'working', workspace_id: 'w1', pane_id: 'w1:p2' },
+  it('opens the Codex session linked by metadata.json', async () => {
+    const onOpenCodexSession = vi.fn()
+    renderTaskFile({
+      onOpenCodexSession,
+      metadataContent: JSON.stringify({
+        agent_kind: 'codex',
+        session_id: 'thread-from-metadata',
+        last_seen_at: '2026-12-27T09:00:00+09:00',
+      }),
     })
-    const refreshHerdr = vi.fn().mockResolvedValue(undefined)
-    const onOpenAgentPane = vi.fn()
-    renderTaskFile({ onOpenAgentPane, refreshHerdr, withAgent: false })
 
-    const button = await screen.findByRole('button', { name: 'Start task agent' })
-    expect(button).toHaveAttribute('data-agent-state', 'not-started')
-    expect(button).toHaveAttribute('data-agent-status', 'not-started')
-    expect(button).toHaveAttribute('data-variant', 'outline')
-    expect(button).not.toHaveTextContent('Start Agent')
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Codex chat for this task' }))
 
-    fireEvent.click(button)
-    const dialog = await screen.findByRole('dialog', { name: 'Start task agent' })
-    expect(within(dialog).getByRole('combobox', { name: 'Task agent kind' })).toHaveValue('codex')
-
-    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Task agent kind' }), { target: { value: 'opencode' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Start agent' }))
-
-    await waitFor(() => {
-      expect(startAgent).toHaveBeenCalledWith(taskPath, 'opencode')
-      expect(refreshHerdr).toHaveBeenCalled()
-      expect(onOpenAgentPane).toHaveBeenCalledWith('w1:p2')
-    })
-    expect(screen.queryByRole('dialog', { name: 'Start task agent' })).not.toBeInTheDocument()
+    expect(onOpenCodexSession).toHaveBeenCalledWith('demo', 'thread-from-metadata')
+    expect(screen.queryByRole('button', { name: /start task agent/i })).not.toBeInTheDocument()
   })
 
-  it('opens the returned agent pane even when the status refresh fails', async () => {
-    localStorage.removeItem('mybox.herdr.file-agent-kind')
-    const startAgent = vi.spyOn(api, 'startHerdrFileAgent').mockResolvedValue({
-      ok: true,
-      agent: { name: 'f20260927_demo', status: 'working', workspace_id: 'w1', pane_id: 'w1:p2' },
-    })
-    const refreshHerdr = vi.fn().mockRejectedValue(new Error('status refresh failed'))
-    const onOpenAgentPane = vi.fn()
-    renderTaskFile({ onOpenAgentPane, refreshHerdr, withAgent: false })
+  it.each([
+    '{',
+    JSON.stringify({ agent_kind: 'opencode', session_id: 'other-agent-session' }),
+  ])('does not expose a Codex link for malformed or non-Codex metadata: %s', async (metadataContent) => {
+    renderTaskFile({ metadataContent })
+    await waitFor(() => expect(api.getFileContent).toHaveBeenCalledWith(metadataPath))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Start task agent' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Start agent' }))
-
-    await waitFor(() => expect(startAgent).toHaveBeenCalledWith(taskPath, 'codex'))
-    expect(onOpenAgentPane).toHaveBeenCalledWith('w1:p2')
-    expect(screen.queryByRole('dialog', { name: 'Start task agent' })).not.toBeInTheDocument()
-    expect(screen.getByText(/status refresh failed/)).toBeInTheDocument()
+    expect(screen.queryByTestId('open-task-codex-chat')).not.toBeInTheDocument()
   })
 })
 

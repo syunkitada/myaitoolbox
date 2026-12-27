@@ -29,7 +29,6 @@ vi.mock('../api/client', () => ({
     deleteHerdrScheduledPrompt: vi.fn().mockResolvedValue(undefined),
     renameHerdrAgent: vi.fn().mockResolvedValue({ ok: true }),
     listFiles: vi.fn().mockResolvedValue([]),
-    startHerdrFileAgent: vi.fn().mockResolvedValue({ ok: true }),
     startHerdrAgent: vi.fn().mockResolvedValue({
       ok: true,
       agent: { name: 'mybox-review', status: 'working', workspace_id: 'w1', pane_id: 'w1:p3' },
@@ -441,7 +440,6 @@ describe('AgentSidebar', () => {
     expect(screen.queryByTestId('task-agent-launcher')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Task agent kind')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Start agent' })).toBeInTheDocument()
-    expect(api.startHerdrFileAgent).not.toHaveBeenCalled()
   })
 
   it('keeps a pending pane selected until the refreshed overview contains it', () => {

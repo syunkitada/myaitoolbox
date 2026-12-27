@@ -112,7 +112,36 @@ export default function App() {
     agentSidebar.setOpen(true)
   }, [agentSidebar.setMode, agentSidebar.setOpen, agentSidebar.setPaneId])
 
-  const handleOpenCodexSession = useCallback((sessionProject: string, threadId: string) => {
+  const handleOpenCodexSession = useCallback(async (preferredProject: string, threadId: string) => {
+    setError(null)
+    let sessionProject: string | null = null
+    let lookupError: unknown = null
+    let registeredProjects = meta?.projects ?? []
+    if (registeredProjects.length === 0) {
+      try {
+        registeredProjects = (await api.listProjects()).map((candidate) => candidate.name)
+      } catch (error) {
+        lookupError = error
+      }
+    }
+    const candidateProjects = [...new Set([preferredProject, project, ...registeredProjects].filter(Boolean))]
+    for (const candidate of candidateProjects) {
+      try {
+        const result = await api.getCodexThreadHistory(threadId, { limit: 1 }, candidate)
+        if (result.thread.thread_id === threadId) {
+          sessionProject = candidate
+          break
+        }
+      } catch (error) {
+        lookupError = error
+      }
+    }
+    if (!sessionProject) {
+      setError(lookupError
+        ? `Could not find the Codex conversation in registered projects: ${lookupError instanceof Error ? lookupError.message : String(lookupError)}`
+        : 'Could not find the Codex conversation in registered projects.')
+      return
+    }
     agentSidebar.setMode('codex', sessionProject)
     agentSidebar.setOpen(true, sessionProject)
     agentSidebar.setCodexThreadId(threadId, sessionProject)
@@ -120,7 +149,7 @@ export default function App() {
     setProject(sessionProject, (url) => { targetUrl = url })
     if (!targetUrl) targetUrl = projectUrlFor(sessionProject, '/dashboard')
     navigate(targetUrl)
-  }, [agentSidebar.setCodexThreadId, agentSidebar.setMode, agentSidebar.setOpen, navigate])
+  }, [agentSidebar.setCodexThreadId, agentSidebar.setMode, agentSidebar.setOpen, meta?.projects, navigate, project])
 
   const handleAgentPaneChange = useCallback((paneId: string | null) => {
     if (!paneId) setPendingOpenAgentPaneId(null)
@@ -336,8 +365,7 @@ export default function App() {
                         herdrOverview={herdr.overview}
                         refreshHerdr={herdr.refresh}
                         agentSidebarOpen={agentSidebar.open}
-                        openAgentPaneId={agentSidebar.paneId}
-                        onOpenAgentPane={handleOpenAgentPane}
+                        onOpenCodexSession={handleOpenCodexSession}
                       />
                     }
                   />
@@ -353,8 +381,7 @@ export default function App() {
                         herdrOverview={herdr.overview}
                         refreshHerdr={herdr.refresh}
                         agentSidebarOpen={agentSidebar.open}
-                        openAgentPaneId={agentSidebar.paneId}
-                        onOpenAgentPane={handleOpenAgentPane}
+                        onOpenCodexSession={handleOpenCodexSession}
                       />
                     }
                   />

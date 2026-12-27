@@ -9,7 +9,7 @@
 | [`clipboard.ts`](./clipboard.ts) | クリップボードへのコピー。 |
 | [`graphCollision.ts`](./graphCollision.ts) / [`graphCollision.test.ts`](./graphCollision.test.ts) | グラフノードの衝突計算とテスト。 |
 | [`herdr-agent-commands.ts`](./herdr-agent-commands.ts) | Herdrエージェントのクイックコマンドと定型プロンプト。 |
-| [`herdr-file-agent.ts`](./herdr-file-agent.ts) / [`herdr-file-agent.test.ts`](./herdr-file-agent.test.ts) | ファイルからエージェントを起動する引数・表示名処理とテスト。 |
+| [`herdr-file-agent.ts`](./herdr-file-agent.ts) / [`herdr-file-agent.test.ts`](./herdr-file-agent.test.ts) | Herdr task agentとタスクフォルダの対応付け、移動・改名処理とテスト。 |
 | [`herdr-layout.ts`](./herdr-layout.ts) / [`herdr-layout.test.ts`](./herdr-layout.test.ts) | Herdrペイン分割・リサイズレイアウトとテスト。 |
 | [`herdr-status.ts`](./herdr-status.ts) / [`herdr-status.test.ts`](./herdr-status.test.ts) | Herdrで確認したworking状態と、mybox未確認の完了状態をlocalStorageへ保持する状態遷移とテスト。 |
 | [`agent-output-display.ts`](./agent-output-display.ts) / [`agent-output-display.test.ts`](./agent-output-display.test.ts) | Agent出力の表示モード判定と自動補正（改行・空行・行末空白の正規化）。 |
@@ -21,3 +21,4 @@
 | [`prism-langs.ts`](./prism-langs.ts) | Prism対応言語の登録。 |
 | [`routes.ts`](./routes.ts) | base path、プロジェクトURL、WebSocket接続URLの構築。 |
 | [`scheduled-prompts.ts`](./scheduled-prompts.ts) | サーバーAPIの予約プロンプトを画面表示用へ変換し、旧ブラウザ保存データを扱う補助。 |
+| [`task-codex-metadata.ts`](./task-codex-metadata.ts) / [`task-codex-metadata.test.ts`](./task-codex-metadata.test.ts) | タスクの`metadata.json`からCodex session IDを検証付きで読み出す処理とテスト。 |

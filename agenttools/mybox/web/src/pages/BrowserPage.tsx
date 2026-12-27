@@ -5,7 +5,6 @@ import { ApiError, Favorite, FileEntry, FileSearchResult, GitDetail, GitFile, He
 import { SearchBar } from '../components/SearchBar'
 import { FileTabs } from '../components/FileTabs'
 import { GraphWorkspace } from '../components/GraphView/GraphWorkspace'
-import { TASK_AGENT_KIND_STORAGE_KEY, TaskAgentLaunchDialog } from '../components/TaskAgentLaunchDialog'
 import { RichMarkdown, extractOutline } from '../components/RichMarkdown'
 import { TaskProgress } from '../components/TaskProgress'
 import { FrontmatterForm, FrontmatterSummary } from '../components/FrontmatterForm'
@@ -22,15 +21,14 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../componen
 import MonacoEditor from '../components/MonacoEditor'
 import { GitViewer } from '../components/GitViewer'
 import { TagBadge, StatusBadge } from '../components/badges'
-import { StatusDot } from '../components/herdr-status'
 import { Badge } from '../components/ui/badge'
-import { Archive, ArrowLeftRight, Bot, ChevronDown, Check, Copy, ExternalLink, Eye, EyeOff, FileDiff, FilePlus, FolderHeart, FolderPlus, GitBranch, ListPlus, ListTree, Loader2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCw, Search, Star, Tag, Terminal, Text, Trash2, Upload, X } from 'lucide-react'
+import { Archive, ArrowLeftRight, ChevronDown, Check, Copy, ExternalLink, Eye, EyeOff, FileDiff, FilePlus, FolderHeart, FolderPlus, GitBranch, ListPlus, ListTree, Loader2, MessageSquareText, MoreHorizontal, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RefreshCw, Search, Star, Tag, Terminal, Text, Trash2, Upload, X } from 'lucide-react'
 import { cn, hasCRLF, normalizeLineEndings } from '@/lib/utils'
 import { dispatchNavAction } from '@/lib/nav-actions'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { MAX_RESIZABLE_WIDTH, MIN_RESIZABLE_WIDTH, useResizableWidth } from '@/hooks/use-resizable-width'
-import { linkedTaskAgentForPath, linkedTaskRenameForPathMove, taskAgentName, taskDirFromPath } from '../utils/herdr-file-agent'
-import { projectAgentsFor } from '../utils/agent-sidebar-status'
+import { linkedTaskAgentForPath, linkedTaskRenameForPathMove, taskDirFromPath } from '../utils/herdr-file-agent'
+import { codexSessionIdFromTaskMetadata } from '../utils/task-codex-metadata'
 import type { LinkPathItem } from '../utils/markdown-link-completions'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useDialogs } from '../components/AppDialogs'
@@ -190,8 +188,7 @@ interface BrowserPageProps {
   herdrOverview?: HerdrOverview | null
   refreshHerdr?: () => void | Promise<void>
   agentSidebarOpen?: boolean
-  openAgentPaneId?: string | null
-  onOpenAgentPane?: (paneId: string) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
   revealPath?: string
   onRevealPathHandled?: (path: string) => void
 }
@@ -1498,12 +1495,7 @@ interface PaneProps {
   gitStatus?: string
   onGitDiffOpenChange?: (open: boolean) => void
   agentSidebarOpen?: boolean
-  openAgentPaneId?: string | null
-  taskAgentPaneId?: string
-  taskAgentName?: string
-  taskAgentStatus?: string
-  onOpenAgentPane?: (paneId: string) => void
-  refreshHerdr?: () => void | Promise<void>
+  onOpenCodexSession?: (threadId: string) => void
   onOpenGit?: (path: string) => void
   searchHit?: FileSearchHit | null
   scrollRef?: RefObject<HTMLDivElement | null>
@@ -1535,12 +1527,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
   gitStatus,
   onGitDiffOpenChange,
   agentSidebarOpen,
-  openAgentPaneId,
-  taskAgentPaneId,
-  taskAgentName: linkedAgentName,
-  taskAgentStatus: linkedAgentStatus,
-  onOpenAgentPane,
-  refreshHerdr,
+  onOpenCodexSession,
   onOpenGit,
   searchHit,
   scrollRef,
@@ -1570,13 +1557,11 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
   const [isFav, setIsFav] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [taskStatusUpdating, setTaskStatusUpdating] = useState(false)
-  const [taskAgentLaunchOpen, setTaskAgentLaunchOpen] = useState(false)
-  const [taskAgentKind, setTaskAgentKind] = useState(() => {
-    const saved = window.localStorage.getItem(TASK_AGENT_KIND_STORAGE_KEY)
-    return saved === 'opencode' || saved === 'codex' ? saved : 'codex'
-  })
-  const [startingTaskAgent, setStartingTaskAgent] = useState(false)
-  const [taskAgentLaunchError, setTaskAgentLaunchError] = useState<string | null>(null)
+  const [taskCodexMetadata, setTaskCodexMetadata] = useState<{
+    path: string
+    refreshKey: number
+    sessionId: string | null
+  } | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [fileCopied, setFileCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -1638,46 +1623,37 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
     return m
   }, [list])
 
+  const taskMetadataPath = useMemo(() => {
+    const taskDir = taskDirFromPath(path)
+    return taskDir ? `_tasks/${taskDir}/metadata.json` : null
+  }, [path])
+  const taskCodexSessionId = taskCodexMetadata && taskCodexMetadata.path === taskMetadataPath
+    && taskCodexMetadata.refreshKey === refreshKey
+    ? taskCodexMetadata.sessionId
+    : null
   const isDir = entry?.kind === 'dir'
-  const taskAgentPanelOpen = Boolean(
-    taskAgentPaneId && agentSidebarOpen && openAgentPaneId === taskAgentPaneId,
-  )
-  const taskAgentState = !taskAgentPaneId ? 'not-started' : taskAgentPanelOpen ? 'open' : 'available'
-  const taskAgentStatus = taskAgentPaneId ? linkedAgentStatus ?? 'unknown' : null
-  const taskAgentButtonLabel = !taskAgentPaneId
-    ? 'Start task agent'
-    : taskAgentPanelOpen
-      ? `Task agent panel open; status: ${taskAgentStatus}`
-      : `Open task agent panel; status: ${taskAgentStatus}`
-
   useEffect(() => {
-    window.localStorage.setItem(TASK_AGENT_KIND_STORAGE_KEY, taskAgentKind)
-  }, [taskAgentKind])
+    let active = true
+    if (!taskMetadataPath) return () => { active = false }
 
-  useEffect(() => {
-    if (!taskAgentLaunchOpen) setTaskAgentLaunchError(null)
-  }, [taskAgentLaunchOpen])
+    void api.getFileContent(taskMetadataPath)
+      .then(({ content: metadataContent }) => {
+        if (active) {
+          setTaskCodexMetadata({
+            path: taskMetadataPath,
+            refreshKey,
+            sessionId: codexSessionIdFromTaskMetadata(metadataContent),
+          })
+        }
+      })
+      .catch(() => {
+        if (active) setTaskCodexMetadata({ path: taskMetadataPath, refreshKey, sessionId: null })
+      })
 
-  const startTaskAgent = useCallback(async () => {
-    if (startingTaskAgent) return
-    setStartingTaskAgent(true)
-    setTaskAgentLaunchError(null)
-    try {
-      const result = await api.startHerdrFileAgent(path, taskAgentKind)
-      if (!result.agent?.pane_id) throw new Error('The task agent started without a pane.')
-      setTaskAgentLaunchOpen(false)
-      onOpenAgentPane?.(result.agent.pane_id)
-      try {
-        await refreshHerdr?.()
-      } catch (refreshError) {
-        setError(`Task agent started, but its status could not be refreshed: ${refreshError instanceof Error ? refreshError.message : String(refreshError)}`)
-      }
-    } catch (e) {
-      setTaskAgentLaunchError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setStartingTaskAgent(false)
+    return () => {
+      active = false
     }
-  }, [onOpenAgentPane, path, refreshHerdr, startingTaskAgent, taskAgentKind])
+  }, [refreshKey, taskMetadataPath])
 
   const isImage =
     !isDir && /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(path)
@@ -2354,41 +2330,16 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
               >
                 <RefreshCw />
               </Button>
-              {linkedAgentName && (
+              {taskCodexSessionId && (
                 <Button
-                  variant={taskAgentState === 'not-started' ? 'outline' : taskAgentState === 'open' ? 'default' : 'ghost'}
+                  variant="ghost"
                   size="icon-sm"
-                  className={cn(
-                    'relative cursor-pointer',
-                    taskAgentState === 'not-started' && 'border-dashed text-muted-foreground',
-                    taskAgentState === 'available' && 'border border-border text-foreground',
-                    taskAgentState === 'open' && 'ring-2 ring-primary/30',
-                  )}
-                  aria-label={taskAgentButtonLabel}
-                  aria-pressed={taskAgentPaneId ? taskAgentPanelOpen : undefined}
-                  title={!taskAgentPaneId
-                    ? `Start task agent for _tasks/${taskDirFromPath(path) ?? linkedAgentName}`
-                    : taskAgentPanelOpen
-                    ? `${linkedAgentName} — ${taskAgentStatus}; panel open`
-                    : `${linkedAgentName} — ${taskAgentStatus}; panel is not open`}
-                  data-agent-state={taskAgentState}
-                  data-agent-status={taskAgentStatus ?? 'not-started'}
-                  onClick={() => {
-                    if (taskAgentPaneId) {
-                      onOpenAgentPane?.(taskAgentPaneId)
-                    } else {
-                      setTaskAgentLaunchOpen(true)
-                    }
-                  }}
-                  data-testid="open-task-agent-panel"
+                  aria-label="Open Codex chat for this task"
+                  title="Open Codex chat linked in metadata.json"
+                  onClick={() => onOpenCodexSession?.(taskCodexSessionId)}
+                  data-testid="open-task-codex-chat"
                 >
-                  <Bot aria-hidden="true" />
-                  {taskAgentPaneId && (
-                    <StatusDot
-                      status={taskAgentStatus ?? 'unknown'}
-                      className="absolute -top-0.5 -right-0.5 size-2.5 ring-2 ring-background"
-                    />
-                  )}
+                  <MessageSquareText aria-hidden="true" />
                 </Button>
               )}
               {taskID && !editing && !largeFileTextView && (
@@ -2794,17 +2745,6 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
           </SheetContent>
         </Sheet>
       )}
-      <TaskAgentLaunchDialog
-        open={taskAgentLaunchOpen}
-        taskPath={path}
-        taskDirectory={`_tasks/${taskDirFromPath(path) ?? linkedAgentName ?? ''}`}
-        agentKind={taskAgentKind}
-        starting={startingTaskAgent}
-        error={taskAgentLaunchError}
-        onAgentKindChange={setTaskAgentKind}
-        onOpenChange={setTaskAgentLaunchOpen}
-        onSubmit={() => void startTaskAgent()}
-      />
     </div>
   )
 })
@@ -2923,8 +2863,7 @@ export function BrowserPage({
   herdrOverview,
   refreshHerdr,
   agentSidebarOpen,
-  openAgentPaneId,
-  onOpenAgentPane,
+  onOpenCodexSession,
   revealPath,
   onRevealPathHandled,
 }: BrowserPageProps) {
@@ -2987,19 +2926,6 @@ export function BrowserPage({
   })
 
   const entries = useMemo(() => Object.values(childrenByDir).flat(), [childrenByDir])
-  const taskAgents = useMemo(
-    () => (herdrOverview && project ? projectAgentsFor(herdrOverview, project) : []),
-    [herdrOverview, project],
-  )
-  const taskAgentForPath = useCallback(
-    (path: string) => {
-      const name = taskAgentName(path)
-      if (!name) return undefined
-      return { name, agent: taskAgents.find((agent) => agent.name === name) }
-    },
-    [taskAgents],
-  )
-
   const isMobile = useIsMobile()
   const [explorerOpen, setExplorerOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
@@ -3649,7 +3575,6 @@ export function BrowserPage({
     scrollRef: RefObject<HTMLDivElement | null>,
     paneRef: RefObject<PaneHandle>,
   ) => {
-    const taskAgent = taskAgentForPath(path)
     return (
       <Pane
         ref={paneRef}
@@ -3675,12 +3600,7 @@ export function BrowserPage({
         gitStatus={gitStatus[path]}
         onGitDiffOpenChange={slot === 'main' ? setGitDiffOpen : setReferenceGitDiffOpen}
         agentSidebarOpen={agentSidebarOpen}
-        openAgentPaneId={openAgentPaneId}
-        taskAgentPaneId={taskAgent?.agent?.pane_id}
-        taskAgentName={taskAgent?.name}
-        taskAgentStatus={taskAgent?.agent?.status}
-        onOpenAgentPane={onOpenAgentPane}
-        refreshHerdr={refreshHerdr}
+        onOpenCodexSession={project ? (threadId) => onOpenCodexSession?.(project, threadId) : undefined}
         onOpenGit={setOpenGitDir}
         searchHit={slot === 'main' ? searchHit : null}
         focusLine={slot === 'main' ? focusLine : referenceFocusLine}

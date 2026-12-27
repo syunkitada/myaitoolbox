@@ -15,8 +15,7 @@ interface DashboardProps {
   herdrOverview?: HerdrOverview | null
   refreshHerdr?: () => void | Promise<void>
   agentSidebarOpen?: boolean
-  openAgentPaneId?: string | null
-  onOpenAgentPane?: (paneId: string) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
 }
 
 export function Dashboard({
@@ -27,8 +26,7 @@ export function Dashboard({
   herdrOverview,
   refreshHerdr,
   agentSidebarOpen,
-  openAgentPaneId,
-  onOpenAgentPane,
+  onOpenCodexSession,
 }: DashboardProps) {
   const params = useParams()
   const { pathname } = useLocation()
@@ -123,8 +121,7 @@ export function Dashboard({
         herdrOverview={herdrOverview}
         refreshHerdr={refreshHerdr}
         agentSidebarOpen={agentSidebarOpen}
-        openAgentPaneId={openAgentPaneId}
-        onOpenAgentPane={onOpenAgentPane}
+        onOpenCodexSession={onOpenCodexSession}
         defaultSelect={(entries) =>
           entries.some((e) => e.kind === 'file' && e.path === 'README.md') ? 'README.md' : undefined
         }

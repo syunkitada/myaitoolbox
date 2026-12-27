@@ -30,7 +30,6 @@
 | [`Sidebar.tsx`](./Sidebar.tsx) / [`Sidebar.test.tsx`](./Sidebar.test.tsx) | ワークスペース全体のサイドバー。CPU・RAM・Diskに加えてCodexの5時間／週次クォータ利用率を表示し、プロジェクトごとのgit・Herdr状態と稼働中・未確認Codex件数を表示する。Agents欄にはHerdr Agentと全プロジェクトの稼働中・未確認Codexセッションを並べる。終了セッションはステータスアイコンまたは確認ボタンで確認するまでブラウザーに保存し、タイトルをクリックして会話を開いても残す。折りたたみ時は状態ドットを表示する。Agent遷移、Mybox/Herdrフォーカスの折りたたみデバッグ表示も扱う。 |
 | [`SyntaxHighlighter.tsx`](./SyntaxHighlighter.tsx) / [`SyntaxHighlighter.test.tsx`](./SyntaxHighlighter.test.tsx) | Prismベースのコード表示。ファイル本文ではレビュー用の元行番号を保持し、agent出力では相対ファイルパスをFiles画面へリンクできる。 |
 | [`TaskProgress.tsx`](./TaskProgress.tsx) / [`TaskProgress.test.tsx`](./TaskProgress.test.tsx) | Markdownタスクリストの進捗表示とテスト。 |
-| [`TaskAgentLaunchDialog.tsx`](./TaskAgentLaunchDialog.tsx) | FilesビューアからタスクAgentを起動する種類選択・エラー表示付きモーダル。 |
 | [`VegaLite.tsx`](./VegaLite.tsx) | Vega-Lite仕様の解析、相対データURL解決、グラフ描画。 |
 | [`TerminalPanel.tsx`](./TerminalPanel.tsx) / [`TerminalPanel.test.tsx`](./TerminalPanel.test.tsx) | WebSocketターミナルの表示、プロジェクト内で再利用するタブ表示番号と復元処理のテスト。 |
 | [`TerminalTabs.tsx`](./TerminalTabs.tsx) / [`TerminalTabs.test.tsx`](./TerminalTabs.test.tsx) | ターミナルセッションのタブ操作、表示復帰時のサイズ調整、ドラッグによる並び替えとテスト。 |
