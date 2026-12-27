@@ -21,7 +21,21 @@ flowchart LR
 ```
 ````
 
-図の拡大モーダルではスクロールで拡大・縮小し、ドラッグで表示位置を移動できます。描画エラー時はソースを確認できる表示に切り替わります。レンダラーはMermaidのstrict security levelを指定します。対応する図種や構文は同梱するMermaidのバージョンに従います。
+必要な図では、YAML frontmatterでELKレイアウトを指定できます。
+
+````markdown
+```mermaid
+---
+config:
+  layout: elk
+---
+flowchart LR
+  A[Start] --> B[Review]
+  B --> C[Done]
+```
+````
+
+ELKは指定した図だけに適用されます。指定しない図は従来のレイアウトを使います。図の拡大モーダルではスクロールで拡大・縮小し、ドラッグで表示位置を移動できます。描画エラー時はソースを確認できる表示に切り替わります。レンダラーはMermaidのstrict security levelを指定します。対応する図種や構文は同梱するMermaidのバージョンに従います。
 
 ## Vega-Lite
 

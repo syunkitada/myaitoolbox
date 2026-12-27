@@ -12,6 +12,25 @@ const CACHE_LIMIT = 100
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 6
 
+type MermaidAPI = typeof import('mermaid').default
+
+let mermaidPromise: Promise<MermaidAPI> | undefined
+
+function loadMermaid(): Promise<MermaidAPI> {
+  if (!mermaidPromise) {
+    mermaidPromise = Promise.all([import('mermaid'), import('@mermaid-js/layout-elk')])
+      .then(([{ default: mermaid }, { default: elkLayouts }]) => {
+        mermaid.registerLayoutLoaders(elkLayouts)
+        return mermaid
+      })
+      .catch((err: unknown) => {
+        mermaidPromise = undefined
+        throw err
+      })
+  }
+  return mermaidPromise
+}
+
 interface DiagramView {
   scale: number
   x: number
@@ -57,8 +76,8 @@ export function Mermaid({ code }: MermaidProps) {
       return
     }
     let cancelled = false
-    import('mermaid')
-      .then(async ({ default: mermaid }) => {
+    loadMermaid()
+      .then(async (mermaid) => {
         // 'strict' (rather than 'loose') lets mermaid sanitize and re-encode
         // any HTML/script injected through user-written markdown so diagrams
         // can't smuggle executable HTML into the document via innerHTML.
