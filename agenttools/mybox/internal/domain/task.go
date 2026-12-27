@@ -8,11 +8,12 @@ const MaxTaskDirectoryNameLength = 80
 type TaskStatus string
 
 const (
-	TaskStatusTodo    TaskStatus = "todo"
-	TaskStatusDoing   TaskStatus = "doing"
-	TaskStatusBlocked TaskStatus = "blocked"
-	TaskStatusReview  TaskStatus = "review"
-	TaskStatusDone    TaskStatus = "done"
+	TaskStatusTodo               TaskStatus = "todo"
+	TaskStatusDoing              TaskStatus = "doing"
+	TaskStatusAwaitingRequester  TaskStatus = "awaiting_requester"
+	TaskStatusAwaitingDependency TaskStatus = "awaiting_dependency"
+	TaskStatusAwaitingReview     TaskStatus = "awaiting_review"
+	TaskStatusDone               TaskStatus = "done"
 )
 
 type Task struct {

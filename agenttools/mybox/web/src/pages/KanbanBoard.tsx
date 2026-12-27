@@ -22,7 +22,14 @@ import { TaskProgress } from '../components/TaskProgress'
 import { extractMarkdownTaskProgress } from '../utils/markdown'
 import { taskAgentName } from '../utils/herdr-file-agent'
 
-const COLUMNS: TaskStatus[] = ['todo', 'doing', 'blocked', 'review', 'done']
+const COLUMNS: TaskStatus[] = [
+  'todo',
+  'doing',
+  'awaiting_requester',
+  'awaiting_dependency',
+  'awaiting_review',
+  'done',
+]
 
 function isPendingUntilActive(pendingUntil: string, now = new Date()): boolean {
   const match = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(pendingUntil.trim())
@@ -440,7 +447,7 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
         </div>
       )}
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="board grid grid-cols-5 items-start gap-2.5 max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:pb-2">
+        <div className="board grid grid-cols-6 items-start gap-2.5 max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:pb-2">
           {COLUMNS.map((s) => (
             <Column
               key={s}

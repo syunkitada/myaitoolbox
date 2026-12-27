@@ -1,7 +1,7 @@
 import { ReactNode, MouseEvent as ReactMouseEvent, RefObject, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useBlocker, useLocation, useParams } from 'react-router-dom'
-import { ApiError, Favorite, FileEntry, FileSearchResult, GitDetail, GitFile, HerdrOverview, Project, TaskStatus, TaskTriggerRun, api } from '../api/client'
+import { ApiError, Favorite, FileEntry, FileSearchResult, GitDetail, GitFile, HerdrOverview, Project, TaskStatus, TaskTriggerRun, api, normalizeTaskStatus, TASK_STATUS_OPTIONS } from '../api/client'
 import { SearchBar } from '../components/SearchBar'
 import { FileTabs } from '../components/FileTabs'
 import { GraphWorkspace } from '../components/GraphView/GraphWorkspace'
@@ -160,8 +160,6 @@ function pathAfterMove(path: string, oldPath: string, newPath: string): string {
   if (path.startsWith(`${oldPath}/`)) return `${newPath}${path.slice(oldPath.length)}`
   return path
 }
-
-const TASK_STATUS_OPTIONS: TaskStatus[] = ['todo', 'doing', 'blocked', 'review', 'done']
 
 export interface BrowserEntry {
   kind: 'file' | 'dir'
@@ -1863,9 +1861,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
 
   const taskID = taskIDFromPath(metadataPath)
   const isTaskFile = taskID !== null
-  const taskStatus = TASK_STATUS_OPTIONS.includes(fmParsed.data.status as TaskStatus)
-    ? (fmParsed.data.status as TaskStatus)
-    : 'todo'
+  const taskStatus = normalizeTaskStatus(fmParsed.data.status) ?? 'todo'
 
   const updateTaskStatus = async (status: TaskStatus) => {
     if (!taskID || taskStatusUpdating || status === fmParsed.data.status) return
@@ -2732,7 +2728,7 @@ const Pane = forwardRef<PaneHandle, PaneProps>(function Pane({
                       Large file: showing source text to keep the page responsive. Rich rendering, syntax highlighting, outline navigation, line highlighting, and task summaries are disabled.
                     </p>
                   )}
-                  {useForm && !plainMarkdownSource && !useLargePlainTextPreview && <FrontmatterSummary data={fmParsed.data} />}
+                  {useForm && !plainMarkdownSource && !useLargePlainTextPreview && <FrontmatterSummary data={fmParsed.data} taskMode={isTaskFile} />}
                   {taskProgress && <TaskProgress {...taskProgress} className="my-3" />}
                   {filePreview}
                 </CardContent>

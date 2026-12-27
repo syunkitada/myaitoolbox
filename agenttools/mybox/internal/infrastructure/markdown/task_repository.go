@@ -81,6 +81,7 @@ func (r *TaskRepository) readTaskFile(path string, id string, archived bool) (*d
 	if f.Status == "" {
 		f.Status = string(domain.TaskStatusTodo)
 	}
+	f.Status = normalizeStoredTaskStatus(f.Status)
 	return &domain.Task{
 		ID:            id,
 		Title:         id,
@@ -93,6 +94,17 @@ func (r *TaskRepository) readTaskFile(path string, id string, archived bool) (*d
 		Body:          strings.TrimPrefix(body, "\n"),
 		Archived:      archived,
 	}, nil
+}
+
+func normalizeStoredTaskStatus(status string) string {
+	switch status {
+	case "blocked":
+		return string(domain.TaskStatusAwaitingDependency)
+	case "review":
+		return string(domain.TaskStatusAwaitingReview)
+	default:
+		return status
+	}
 }
 
 // createdFromTaskID derives the creation time from the leading YYYYMMDD

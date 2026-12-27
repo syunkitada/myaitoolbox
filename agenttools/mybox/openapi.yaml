@@ -905,7 +905,7 @@ paths:
         - name: status
           in: query
           schema:
-            type: string
+            $ref: "#/components/schemas/TaskStatus"
         - name: tag
           in: query
           schema:
@@ -1898,7 +1898,7 @@ components:
           type: boolean
     TaskStatus:
       type: string
-      enum: ["todo", "doing", "blocked", "review", "done"]
+      enum: ["todo", "doing", "awaiting_requester", "awaiting_dependency", "awaiting_review", "done"]
     CreateTaskRequest:
       type: object
       required: [name]

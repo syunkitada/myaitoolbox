@@ -1861,15 +1861,15 @@ describe('task actions in file viewer', () => {
     const update = vi.spyOn(api, 'updateTask').mockResolvedValue({
       id: '20260927_demo',
       title: 'demo',
-      status: 'review',
+      status: 'awaiting_review',
     })
     renderTaskFile()
 
     const status = await screen.findByRole('combobox', { name: 'Task status' })
     expect(status).toHaveValue('doing')
-    fireEvent.change(status, { target: { value: 'review' } })
+    fireEvent.change(status, { target: { value: 'awaiting_review' } })
 
-    await waitFor(() => expect(update).toHaveBeenCalledWith('20260927_demo', { status: 'review' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('20260927_demo', { status: 'awaiting_review' }))
   })
 
   it('archives the task from the Files tab after confirmation', async () => {

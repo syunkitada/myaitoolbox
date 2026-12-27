@@ -66,23 +66,26 @@ func (e HerdrPaneSplitRequestDirection) Valid() bool {
 
 // Defines values for TaskStatus.
 const (
-	Blocked TaskStatus = "blocked"
-	Doing   TaskStatus = "doing"
-	Done    TaskStatus = "done"
-	Review  TaskStatus = "review"
-	Todo    TaskStatus = "todo"
+	AwaitingDependency TaskStatus = "awaiting_dependency"
+	AwaitingRequester  TaskStatus = "awaiting_requester"
+	AwaitingReview     TaskStatus = "awaiting_review"
+	Doing              TaskStatus = "doing"
+	Done               TaskStatus = "done"
+	Todo               TaskStatus = "todo"
 )
 
 // Valid indicates whether the value is a known member of the TaskStatus enum.
 func (e TaskStatus) Valid() bool {
 	switch e {
-	case Blocked:
+	case AwaitingDependency:
+		return true
+	case AwaitingRequester:
+		return true
+	case AwaitingReview:
 		return true
 	case Doing:
 		return true
 	case Done:
-		return true
-	case Review:
 		return true
 	case Todo:
 		return true
@@ -756,8 +759,8 @@ type GetProjectPathsParams struct {
 
 // ListTasksParams defines parameters for ListTasks.
 type ListTasksParams struct {
-	Status *string `form:"status,omitempty" json:"status,omitempty"`
-	Tag    *string `form:"tag,omitempty" json:"tag,omitempty"`
+	Status *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
+	Tag    *string     `form:"tag,omitempty" json:"tag,omitempty"`
 }
 
 // RenameCodexThreadJSONRequestBody defines body for RenameCodexThread for application/json ContentType.

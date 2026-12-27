@@ -147,7 +147,7 @@ func newTaskListCommand(project *string) *cobra.Command {
 			return printTasks(cmd, tasks, jsonOut)
 		},
 	}
-	cmd.Flags().StringVar(&status, "status", "", "filter by status")
+	cmd.Flags().StringVar(&status, "status", "", "filter by task status (todo|doing|awaiting_requester|awaiting_dependency|awaiting_review|done)")
 	cmd.Flags().StringVar(&tag, "tag", "", "filter by tag")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	return cmd
@@ -274,7 +274,7 @@ func newTaskSetCommand(project *string) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&status, "status", "", "status (todo|doing|blocked|review|done)")
+	cmd.Flags().StringVar(&status, "status", "", "status (todo|doing|awaiting_requester|awaiting_dependency|awaiting_review|done)")
 	cmd.Flags().StringVar(&due, "due", "", "due date")
 	cmd.Flags().StringVar(&tags, "tags", "", "comma-separated tags")
 	return cmd

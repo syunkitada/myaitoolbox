@@ -53,7 +53,7 @@ describe('KanbanBoard', () => {
   it('renders all status columns', async () => {
     renderBoard()
     expect(await screen.findByText('Todo item')).toBeInTheDocument()
-    for (const s of ['todo', 'doing', 'blocked', 'review', 'done']) {
+    for (const s of ['todo', 'doing', 'awaiting_requester', 'awaiting_dependency', 'awaiting_review', 'done']) {
       expect(screen.getByText(s)).toBeInTheDocument()
     }
   })

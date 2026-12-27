@@ -297,6 +297,7 @@ func TestTaskRepositoryReadsPendingFields(t *testing.T) {
 
 	task, err := repo.Find(ctx, "task1")
 	require.NoError(t, err)
+	assert.Equal(t, domain.TaskStatusAwaitingDependency, task.Status)
 	assert.Equal(t, "20260820", task.PendingUntil)
 	assert.Equal(t, "waiting for review", task.PendingReason)
 

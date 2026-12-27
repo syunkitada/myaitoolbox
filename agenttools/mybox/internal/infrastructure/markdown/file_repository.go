@@ -133,6 +133,9 @@ func (r *FileRepository) Tree(ctx context.Context, showHidden bool) ([]domain.Fi
 		status := ""
 		if kind == domain.FileKindFile && isMarkdownPath(d.Name()) {
 			status = markdownStatus(path)
+			if isTaskStatusFile(filepath.ToSlash(rel)) {
+				status = normalizeStoredTaskStatus(status)
+			}
 		}
 		entries = append(entries, domain.FileEntry{
 			Path:       filepath.ToSlash(rel),
@@ -439,7 +442,7 @@ func (r *FileRepository) Children(ctx context.Context, parent string, showHidden
 		case kind == domain.FileKindDir && parent == "_tasks":
 			taskPath := filepath.Join(dir, d.Name(), "task.md")
 			if taskInfo, statErr := os.Lstat(taskPath); statErr == nil && taskInfo.Mode()&os.ModeSymlink == 0 {
-				status = markdownStatus(taskPath)
+				status = normalizeStoredTaskStatus(markdownStatus(taskPath))
 			}
 		}
 		entries = append(entries, domain.FileEntry{
@@ -457,6 +460,15 @@ func (r *FileRepository) Children(ctx context.Context, parent string, showHidden
 		return entries[i].Path < entries[j].Path
 	})
 	return entries, nil
+}
+
+func isTaskStatusFile(path string) bool {
+	parts := strings.Split(path, "/")
+	if len(parts) == 3 && parts[0] == "_tasks" && parts[2] == "task.md" {
+		return true
+	}
+	return len(parts) == 4 && parts[0] == "_archives" &&
+		(parts[1] == "_tasks" || parts[1] == "tasks") && parts[3] == "task.md"
 }
 
 func (r *FileRepository) MarkdownTags(ctx context.Context) ([]string, error) {

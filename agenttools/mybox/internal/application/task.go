@@ -64,6 +64,13 @@ func (u *TaskUseCase) SetState(state *StateUseCase) {
 	u.State = state
 }
 func (u *TaskUseCase) List(ctx context.Context, filter TaskFilter) ([]domain.Task, error) {
+	if filter.Status != "" {
+		status, err := parseStatus(filter.Status)
+		if err != nil {
+			return nil, err
+		}
+		filter.Status = string(status)
+	}
 	tasks, err := u.Tasks.List(ctx)
 	if err != nil {
 		return nil, err
@@ -91,14 +98,15 @@ func (u *TaskUseCase) List(ctx context.Context, filter TaskFilter) ([]domain.Tas
 	return out, nil
 }
 
-// taskStatusRank orders statuses by the workflow order shown on the GTD board
-// (todo -> doing -> blocked -> review -> done) rather than lexicographically.
+// taskStatusRank orders statuses by the task-context workflow shown on the GTD
+// board rather than lexicographically.
 var taskStatusRank = map[domain.TaskStatus]int{
-	domain.TaskStatusTodo:    0,
-	domain.TaskStatusDoing:   1,
-	domain.TaskStatusBlocked: 2,
-	domain.TaskStatusReview:  3,
-	domain.TaskStatusDone:    4,
+	domain.TaskStatusTodo:               0,
+	domain.TaskStatusDoing:              1,
+	domain.TaskStatusAwaitingRequester:  2,
+	domain.TaskStatusAwaitingDependency: 3,
+	domain.TaskStatusAwaitingReview:     4,
+	domain.TaskStatusDone:               5,
 }
 
 func rankTaskStatus(s domain.TaskStatus) int {
@@ -443,7 +451,8 @@ func parseStatus(s string) (domain.TaskStatus, error) {
 	}
 	switch domain.TaskStatus(s) {
 	case domain.TaskStatusTodo, domain.TaskStatusDoing,
-		domain.TaskStatusBlocked, domain.TaskStatusReview, domain.TaskStatusDone:
+		domain.TaskStatusAwaitingRequester, domain.TaskStatusAwaitingDependency,
+		domain.TaskStatusAwaitingReview, domain.TaskStatusDone:
 		return domain.TaskStatus(s), nil
 	}
 	return "", fmt.Errorf("%w: invalid status %q", domain.ErrInvalidArgument, s)

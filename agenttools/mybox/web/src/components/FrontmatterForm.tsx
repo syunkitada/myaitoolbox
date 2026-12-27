@@ -2,8 +2,9 @@ import { ReactNode } from 'react'
 import { Input } from './ui/input'
 import { Button } from './ui/button'
 import { StatusBadge, TagBadge } from './badges'
+import { normalizeTaskStatus, TASK_STATUS_OPTIONS } from '../api/client'
 
-export const STATUS_OPTIONS = ['todo', 'doing', 'blocked', 'review', 'done']
+export const STATUS_OPTIONS = TASK_STATUS_OPTIONS
 
 const FIELD_ORDER = [
   'title',
@@ -204,7 +205,7 @@ export function FrontmatterForm({ value, onChange, taskMode = false }: Frontmatt
           <div className="field-row flex flex-wrap gap-3">
             <SelectField
               label="Status"
-              value={value.status}
+              value={normalizeTaskStatus(value.status) ?? ''}
               onChange={(v) => setField('status', v)}
               ariaLabel="Metadata status"
               options={STATUS_OPTIONS}
@@ -281,7 +282,7 @@ function order(key: string): number {
   return i === -1 ? 1000 : i
 }
 
-export function FrontmatterSummary({ data }: { data: Record<string, unknown> }) {
+export function FrontmatterSummary({ data, taskMode = false }: { data: Record<string, unknown>; taskMode?: boolean }) {
   const URL_RE = /^(https?:\/\/|ftp:\/\/|mailto:)/i
 
   const entries = Object.entries(data)
@@ -296,7 +297,7 @@ export function FrontmatterSummary({ data }: { data: Record<string, unknown> }) 
 
   const renderValue = (k: string, v: unknown): ReactNode => {
     if (k === 'status' && typeof v === 'string') {
-      return <StatusBadge status={v} />
+      return <StatusBadge status={taskMode ? normalizeTaskStatus(v) ?? v : v} />
     }
     if (Array.isArray(v)) {
       return v.map((x, i) => (

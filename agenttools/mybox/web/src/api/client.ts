@@ -1,7 +1,23 @@
 import { fileExecuteWsUrl, getBasePath, getProject } from '../utils/routes'
 export { getBasePath, getProject, setProject, clearProject } from '../utils/routes'
 
-export type TaskStatus = 'todo' | 'doing' | 'blocked' | 'review' | 'done'
+export type TaskStatus = 'todo' | 'doing' | 'awaiting_requester' | 'awaiting_dependency' | 'awaiting_review' | 'done'
+export const TASK_STATUS_OPTIONS: TaskStatus[] = [
+  'todo',
+  'doing',
+  'awaiting_requester',
+  'awaiting_dependency',
+  'awaiting_review',
+  'done',
+]
+
+export function normalizeTaskStatus(value: unknown): TaskStatus | null {
+  if (typeof value !== 'string') return null
+  if (TASK_STATUS_OPTIONS.includes(value as TaskStatus)) return value as TaskStatus
+  if (value === 'blocked') return 'awaiting_dependency'
+  if (value === 'review') return 'awaiting_review'
+  return null
+}
 export type TaskTriggerType = 'cron' | 'file_created' | 'manual'
 
 export interface Task {

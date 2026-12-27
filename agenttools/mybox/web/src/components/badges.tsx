@@ -7,10 +7,12 @@ export function statusStyle(status: string): string {
       return 'border-transparent bg-blue-100 text-blue-800'
     case 'doing':
       return 'border-transparent bg-green-100 text-green-800'
-    case 'blocked':
+    case 'awaiting_dependency':
       return 'border-transparent bg-red-100 text-red-800'
-    case 'review':
+    case 'awaiting_requester':
       return 'border-transparent bg-amber-100 text-amber-800'
+    case 'awaiting_review':
+      return 'border-transparent bg-violet-100 text-violet-800'
     case 'done':
       return 'border-transparent bg-slate-200 text-slate-700'
     default:
