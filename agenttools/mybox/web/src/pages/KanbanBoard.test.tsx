@@ -50,12 +50,30 @@ describe('KanbanBoard', () => {
     vi.useRealTimers()
   })
 
-  it('renders all status columns', async () => {
+  it('renders four board columns and preserves each waiting status section', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([
+      ...tasks,
+      { id: 'requester', title: 'Requester task', status: 'awaiting_requester' },
+      { id: 'dependency', title: 'Dependency task', status: 'awaiting_dependency' },
+      { id: 'review', title: 'Review task', status: 'awaiting_review' },
+    ])
+
     renderBoard()
     expect(await screen.findByText('Todo item')).toBeInTheDocument()
-    for (const s of ['todo', 'doing', 'awaiting_requester', 'awaiting_dependency', 'awaiting_review', 'done']) {
-      expect(screen.getByText(s)).toBeInTheDocument()
+    for (const column of ['todo', 'doing', 'waiting', 'done']) {
+      expect(screen.getByTestId(`column-${column}`)).toBeInTheDocument()
     }
+    expect(screen.getByText('To do')).toBeInTheDocument()
+    expect(screen.getByText('In progress')).toBeInTheDocument()
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.getByText('Done')).toBeInTheDocument()
+
+    for (const status of ['awaiting_requester', 'awaiting_dependency', 'awaiting_review']) {
+      expect(screen.getByTestId(`column-${status}`)).toBeInTheDocument()
+    }
+    expect(within(screen.getByTestId('column-awaiting_requester')).getByText('Requester task')).toBeInTheDocument()
+    expect(within(screen.getByTestId('column-awaiting_dependency')).getByText('Dependency task')).toBeInTheDocument()
+    expect(within(screen.getByTestId('column-awaiting_review')).getByText('Review task')).toBeInTheDocument()
   })
 
   it('places each task in its status column and hides archived', async () => {

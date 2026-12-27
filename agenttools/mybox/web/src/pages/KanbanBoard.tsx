@@ -22,7 +22,7 @@ import { TaskProgress } from '../components/TaskProgress'
 import { extractMarkdownTaskProgress } from '../utils/markdown'
 import { taskAgentName } from '../utils/herdr-file-agent'
 
-const COLUMNS: TaskStatus[] = [
+const TASK_STATUSES: TaskStatus[] = [
   'todo',
   'doing',
   'awaiting_requester',
@@ -30,6 +30,21 @@ const COLUMNS: TaskStatus[] = [
   'awaiting_review',
   'done',
 ]
+
+const WAITING_STATUSES: TaskStatus[] = [
+  'awaiting_requester',
+  'awaiting_dependency',
+  'awaiting_review',
+]
+
+const STATUS_LABELS: Record<TaskStatus, string> = {
+  todo: 'To do',
+  doing: 'In progress',
+  awaiting_requester: 'Requester',
+  awaiting_dependency: 'Dependency',
+  awaiting_review: 'Review',
+  done: 'Done',
+}
 
 function isPendingUntilActive(pendingUntil: string, now = new Date()): boolean {
   const match = /^(\d{4})-?(\d{2})-?(\d{2})$/.exec(pendingUntil.trim())
@@ -120,9 +135,14 @@ function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProjec
         <div
           {...listeners}
           {...attributes}
-          className="flex-1 cursor-grab"
+          className="min-w-0 flex-1 cursor-grab"
         >
-          <Button variant="link" size="xs" className="h-auto p-0 text-left" onClick={() => onOpen(task)}>
+          <Button
+            variant="link"
+            size="xs"
+            className="h-auto w-full min-w-0 max-w-full justify-start p-0 text-left whitespace-normal break-words"
+            onClick={() => onOpen(task)}
+          >
             {task.title}
           </Button>
         </div>
@@ -212,6 +232,7 @@ function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProjec
 
 interface ColumnProps {
   status: TaskStatus
+  label: string
   tasks: Task[]
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
@@ -224,6 +245,7 @@ interface ColumnProps {
 
 function Column({
   status,
+  label,
   tasks,
   herdrOverview,
   herdrOverviews,
@@ -238,7 +260,7 @@ function Column({
     <div
       ref={setNodeRef}
       className={cn(
-        'board-column flex min-h-[60vh] flex-col rounded-lg border bg-card p-2',
+        'board-column flex min-h-[60vh] min-w-0 flex-col rounded-lg border bg-card p-2',
         isOver && 'over border-primary bg-blue-50',
         'max-md:min-h-[40vh] max-md:min-w-[220px] max-md:shrink-0 max-sm:min-w-[180px]',
       )}
@@ -246,7 +268,7 @@ function Column({
       data-testid={`column-${status}`}
     >
       <h2 className="board-column-title mb-2.5 flex items-center justify-between border-b pb-2 text-sm font-semibold tracking-wider uppercase">
-        {status}
+        {label}
         <span className="muted text-muted-foreground">{tasks.length}</span>
       </h2>
       <div className="board-column-body flex flex-col gap-2">
@@ -267,6 +289,121 @@ function Column({
             {readonly ? 'no tasks' : 'drop here'}
           </div>
         )}
+      </div>
+    </div>
+  )
+}
+
+interface WaitingSectionProps {
+  status: TaskStatus
+  tasks: Task[]
+  herdrOverview?: HerdrOverview | null
+  herdrOverviews?: Readonly<Record<string, HerdrOverview>>
+  onOpen: (task: Task) => void
+  onArchive?: (task: Task) => void
+  onDelete?: (task: Task) => void
+  showProject?: boolean
+  readonly?: boolean
+}
+
+function WaitingSection({
+  status,
+  tasks,
+  herdrOverview,
+  herdrOverviews,
+  onOpen,
+  onArchive,
+  onDelete,
+  showProject,
+  readonly,
+}: WaitingSectionProps) {
+  const { setNodeRef, isOver } = useDroppable({ id: status })
+
+  return (
+    <section
+      ref={setNodeRef}
+      className={cn(
+        'board-waiting-section rounded-md border p-1.5',
+        isOver && 'over border-primary bg-blue-50',
+      )}
+      data-status={status}
+      data-testid={`column-${status}`}
+    >
+      <h3 className="mb-1.5 flex items-center justify-between px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {STATUS_LABELS[status]}
+        <span>{tasks.length}</span>
+      </h3>
+      <div className="flex flex-col gap-2">
+        {tasks.map((task) => (
+          <TaskCard
+            key={`${task.project ?? ''}/${task.id}`}
+            task={task}
+            herdrOverview={showProject ? herdrOverviews?.[task.project ?? ''] : herdrOverview}
+            onOpen={onOpen}
+            onArchive={onArchive}
+            onDelete={onDelete}
+            showProject={showProject}
+            readonly={readonly}
+          />
+        ))}
+        {tasks.length === 0 && (
+          <div className="board-empty rounded-md border border-dashed py-2 text-center text-xs text-muted-foreground">
+            {readonly ? 'no tasks' : 'drop here'}
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+interface WaitingColumnProps {
+  tasksByStatus: Readonly<Record<TaskStatus, Task[]>>
+  herdrOverview?: HerdrOverview | null
+  herdrOverviews?: Readonly<Record<string, HerdrOverview>>
+  onOpen: (task: Task) => void
+  onArchive?: (task: Task) => void
+  onDelete?: (task: Task) => void
+  showProject?: boolean
+  readonly?: boolean
+}
+
+function WaitingColumn({
+  tasksByStatus,
+  herdrOverview,
+  herdrOverviews,
+  onOpen,
+  onArchive,
+  onDelete,
+  showProject,
+  readonly,
+}: WaitingColumnProps) {
+  const count = WAITING_STATUSES.reduce((total, status) => total + tasksByStatus[status].length, 0)
+
+  return (
+    <div
+      className="board-column flex min-h-[60vh] min-w-0 flex-col rounded-lg border bg-card p-2 max-md:min-h-[40vh] max-md:min-w-[220px] max-md:shrink-0 max-sm:min-w-[180px]"
+      data-status="waiting"
+      data-testid="column-waiting"
+    >
+      <h2 className="board-column-title mb-2.5 flex items-center justify-between border-b pb-2 text-sm font-semibold tracking-wider uppercase">
+        Waiting
+        <span className="muted text-muted-foreground">{count}</span>
+      </h2>
+      <div className="flex flex-col gap-2">
+        {WAITING_STATUSES.map((status) => (
+          <WaitingSection
+            key={status}
+            status={status}
+            tasks={tasksByStatus[status]}
+            herdrOverview={herdrOverview}
+            herdrOverviews={herdrOverviews}
+            onOpen={onOpen}
+            onArchive={onArchive}
+            onDelete={onDelete}
+            showProject={showProject}
+            readonly={readonly}
+          />
+        ))}
       </div>
     </div>
   )
@@ -353,7 +490,7 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
       if (isGlobal) return  // 横断モードはドラッグ無効
       const task = (event.active.data.current as { task?: Task } | undefined)?.task
       const status = event.over?.id as TaskStatus | undefined
-      if (!task || !status || !COLUMNS.includes(status) || status === task.status) return
+      if (!task || !status || !TASK_STATUSES.includes(status) || status === task.status) return
       void api
         .updateTask(task.id, { status })
         .then(() => load())
@@ -418,8 +555,13 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
     [confirm, load],
   )
 
-  const byStatus = (s: TaskStatus) =>
-    tasks.filter((t) => t.status === s && !t.archived)
+  const tasksByStatus = useMemo(
+    () =>
+      Object.fromEntries(
+        TASK_STATUSES.map((status) => [status, tasks.filter((task) => task.status === status && !task.archived)]),
+      ) as Record<TaskStatus, Task[]>,
+    [tasks],
+  )
 
   return (
     <div className="page p-4 md:p-6">
@@ -447,12 +589,13 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
         </div>
       )}
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="board grid grid-cols-6 items-start gap-2.5 max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:pb-2">
-          {COLUMNS.map((s) => (
+        <div className="board grid grid-cols-4 items-start gap-2.5 max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:pb-2">
+          {(['todo', 'doing'] as const).map((status) => (
             <Column
-              key={s}
-              status={s}
-              tasks={byStatus(s)}
+              key={status}
+              status={status}
+              label={STATUS_LABELS[status]}
+              tasks={tasksByStatus[status]}
               herdrOverview={herdrOverview}
               herdrOverviews={globalHerdrOverviews}
               onOpen={handleOpen}
@@ -462,6 +605,28 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
               readonly={isGlobal}
             />
           ))}
+          <WaitingColumn
+            tasksByStatus={tasksByStatus}
+            herdrOverview={herdrOverview}
+            herdrOverviews={globalHerdrOverviews}
+            onOpen={handleOpen}
+            onArchive={handleArchive}
+            onDelete={handleDelete}
+            showProject={isGlobal}
+            readonly={isGlobal}
+          />
+          <Column
+            status="done"
+            label={STATUS_LABELS.done}
+            tasks={tasksByStatus.done}
+            herdrOverview={herdrOverview}
+            herdrOverviews={globalHerdrOverviews}
+            onOpen={handleOpen}
+            onArchive={handleArchive}
+            onDelete={handleDelete}
+            showProject={isGlobal}
+            readonly={isGlobal}
+          />
         </div>
       </DndContext>
       <NewTaskDialog
