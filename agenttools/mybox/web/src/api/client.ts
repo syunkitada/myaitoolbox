@@ -591,6 +591,54 @@ export interface StatsProcessDetail {
   command: string
 }
 
+export interface StatsCodexCredits {
+  has_credits: boolean
+  unlimited: boolean
+  balance: string
+}
+
+export interface StatsCodexLimitWindow {
+  used_percent: number
+  window_minutes?: number
+  resets_at?: number | null
+}
+
+export interface StatsCodexLimit {
+  id?: string
+  name?: string
+  plan_type?: string
+  primary?: StatsCodexLimitWindow | null
+  secondary?: StatsCodexLimitWindow | null
+  credits: StatsCodexCredits
+  rate_limit_reached_type?: string
+}
+
+export interface StatsCodexSummary {
+  lifetime_tokens: number | null
+  peak_daily_tokens: number | null
+  longest_running_turn_sec: number | null
+  current_streak_days: number | null
+  longest_streak_days: number | null
+}
+
+export interface StatsCodexDailyUsage {
+  start_date: string
+  tokens: number
+}
+
+export interface StatsCodexUsage {
+  available: boolean
+  error?: string
+  plan_type?: string
+  ordinary_usage_allowed: boolean | null
+  rate_limit_reached_type?: string
+  limits: StatsCodexLimit[]
+  credits: StatsCodexCredits
+  summary?: StatsCodexSummary | null
+  daily_usage: StatsCodexDailyUsage[]
+  collected_at?: string
+}
+
 export interface Stats {
   hostname: string
   os: string
@@ -606,6 +654,7 @@ export interface Stats {
   processes_by_cpu: StatsProcess[]
   self_process: StatsProcessDetail | null
   focused_processes: StatsProcessDetail[]
+  codex_usage?: StatsCodexUsage | null
   collected_at: string
 }
 

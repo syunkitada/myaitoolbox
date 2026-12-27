@@ -787,7 +787,7 @@ func (m *codexAppServerManager) ensure(ctx context.Context, projectDir string) (
 			m.process = nil
 		default:
 			m.mu.Unlock()
-			if err := p.initialize(); err != nil {
+			if err := p.initialize(ctx); err != nil {
 				return nil, err
 			}
 			return p, nil
@@ -842,7 +842,7 @@ func (m *codexAppServerManager) ensure(ctx context.Context, projectDir string) (
 	} else {
 		go p.readLoop(stdout)
 	}
-	if err := p.initialize(); err != nil {
+	if err := p.initialize(ctx); err != nil {
 		p.stop()
 		return nil, err
 	}
@@ -887,9 +887,9 @@ func dialCodexAppServerSocket(ctx context.Context, socketPath string) (*websocke
 	return conn, err
 }
 
-func (p *codexAppServerProcess) initialize() error {
+func (p *codexAppServerProcess) initialize(parent context.Context) error {
 	p.initOnce.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), codexAppServerStartTimeout)
+		ctx, cancel := context.WithTimeout(parent, codexAppServerStartTimeout)
 		defer cancel()
 		_, p.initErr = p.request(ctx, "initialize", map[string]any{
 			"clientInfo": map[string]string{

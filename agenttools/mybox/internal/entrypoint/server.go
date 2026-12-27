@@ -52,6 +52,10 @@ type Server struct {
 	fileExecutions    *fileExecutionHub
 	browser           *browserSessionHub
 	codexAppServer    *codexAppServerManager
+	codexUsageMu      sync.Mutex
+	codexUsageCached  *statsCodexUsage
+	codexUsageAt      time.Time
+	codexUsageFetch   func(context.Context) (*statsCodexUsage, error)
 	scheduled         *promptScheduler
 }
 
@@ -85,6 +89,7 @@ func newServer(cfg *domain.Config, defaultProject string, basePath string, audit
 		browser:        newBrowserSessionHubWithAudit(browserSessionPolicyFromEnvironment(), auditStore),
 		codexAppServer: newCodexAppServerManager(),
 	}
+	s.codexUsageFetch = s.collectCodexUsage
 	s.scheduled = newPromptScheduler(config.NewScheduledPromptStore(), s.runScheduledPrompt)
 	return s
 }

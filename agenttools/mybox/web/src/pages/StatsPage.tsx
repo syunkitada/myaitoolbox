@@ -7,6 +7,7 @@ import {
   Network,
   RefreshCw,
   Server,
+  Sparkles,
   Terminal,
 } from 'lucide-react'
 import {
@@ -17,6 +18,7 @@ import {
   StatsProcessDetail,
   api,
 } from '../api/client'
+import { StatsCodexTab } from './StatsCodexTab'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
@@ -405,6 +407,10 @@ export function StatsPage() {
               <Activity className="size-4" />
               Process
             </TabsTrigger>
+            <TabsTrigger value="codex">
+              <Sparkles className="size-4" />
+              Codex usage
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="system" className="space-y-6">
@@ -568,6 +574,10 @@ export function StatsPage() {
                 <FocusProcessTable processes={stats.focused_processes} />
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="codex" className="space-y-6">
+            <StatsCodexTab usage={stats.codex_usage} />
           </TabsContent>
         </Tabs>
       )}

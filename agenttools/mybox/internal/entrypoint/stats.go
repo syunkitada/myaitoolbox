@@ -93,6 +93,7 @@ type statsResponse struct {
 	ProcessesByCPU   []statProc       `json:"processes_by_cpu"`
 	SelfProcess      *statProcDetail  `json:"self_process"`
 	FocusedProcesses []statProcDetail `json:"focused_processes"`
+	CodexUsage       *statsCodexUsage `json:"codex_usage,omitempty"`
 	CollectedAt      time.Time        `json:"collected_at"`
 }
 
@@ -785,6 +786,7 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 		ProcessesByCPU:   byCPU,
 		SelfProcess:      selfProcess,
 		FocusedProcesses: focused,
+		CodexUsage:       s.codexUsageSnapshot(r.Context()),
 		CollectedAt:      time.Now(),
 	})
 }

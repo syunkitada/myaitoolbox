@@ -14,4 +14,5 @@
 | [`HerdrPage.tsx`](./HerdrPage.tsx) / [`HerdrPage.test.tsx`](./HerdrPage.test.tsx) | HerdrワークスペースのTabs/Panes操作画面。表示中のpaneの端末出力を自動更新し、Enter送信後も入力欄のフォーカスを維持する。Agent一覧・操作はプロジェクト共通の右サイドバーへ移設している。Herdrのタブ・ペイン操作とテストを担当する。 |
 | [`KanbanBoard.tsx`](./KanbanBoard.tsx) / [`KanbanBoard.test.tsx`](./KanbanBoard.test.tsx) | タスクのGTDボードとテスト。 |
 | [`ProjectsPage.tsx`](./ProjectsPage.tsx) | プロジェクト一覧・登録・削除。 |
-| [`StatsPage.tsx`](./StatsPage.tsx) | ホスト統計画面。 |
+| [`StatsPage.tsx`](./StatsPage.tsx) / [`StatsPage.test.tsx`](./StatsPage.test.tsx) | ホスト統計画面（System / Process / Codex usageタブ）とCodex利用量表示のテスト。 |
+| [`StatsCodexTab.tsx`](./StatsCodexTab.tsx) | Codex usageタブ。クォータウィンドウ、クレジット、Activity insights（Lifetime tokens・Peak tokens・Longest turn・Current / Longest streak）、日次トークン利用量の棒グラフを表示する。 |

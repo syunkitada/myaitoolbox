@@ -62,6 +62,9 @@ func newTestServer(t *testing.T) (*Server, *App) {
 	s.scheduled.store = configinfra.NewScheduledPromptStoreAt(filepath.Join(root, "scheduled-prompts.yaml"))
 	s.apps["test"] = app
 	s.projects = application.NewProjectUseCase(&fakeConfigStore{})
+	s.codexUsageFetch = func(context.Context) (*statsCodexUsage, error) {
+		return nil, errors.New("codex usage is disabled in tests")
+	}
 	return s, app
 }
 

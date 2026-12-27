@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, SquareKanban, X } from 'lucide-react'
-import { api, CodexActiveSession, Meta, Stats } from '../api/client'
+import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, Sparkles, SquareKanban, X } from 'lucide-react'
+import { api, CodexActiveSession, Meta, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
 import { clearProject, dirName, encodePath, getProject, projectUrlFor, setProject } from '../utils/routes'
 import type { HerdrAgent, HerdrOverview, ProjectGitStatus } from '../api/client'
 import { CODEX_SESSIONS_DELETED_EVENT, type CodexSessionsDeletedDetail } from '../lib/codex-session-events'
@@ -363,6 +363,49 @@ function SidebarMetric({
   )
 }
 
+function codexWindowLabel(minutes?: number): string {
+  switch (minutes) {
+    case 60:
+      return '1h'
+    case 300:
+      return '5h'
+    case 1440:
+      return '1d'
+    case 10080:
+      return '1w'
+    case 43200:
+      return '1mo'
+    case 525600:
+      return '1y'
+    default:
+      return minutes ? `${minutes}m` : 'quota'
+  }
+}
+
+function formatResetIn(resetsAt?: number | null): string | undefined {
+  if (!resetsAt || !Number.isFinite(resetsAt)) return undefined
+  const ms = Math.max(0, resetsAt * 1000 - Date.now())
+  const hours = Math.floor(ms / 3600000)
+  const minutes = Math.floor((ms % 3600000) / 60000)
+  if (hours >= 24) return `resets in ${Math.floor(hours / 24)}d ${hours % 24}h`
+  if (hours > 0) return `resets in ${hours}h ${minutes}m`
+  return `resets in ${minutes}m`
+}
+
+function codexQuotaMetrics(usage?: StatsCodexUsage | null): { label: string; percent: number | null; detail?: string }[] {
+  if (!usage?.available) return []
+  const limit = usage.limits.find((item) => item.primary || item.secondary)
+  if (!limit) return []
+  const windows: StatsCodexLimitWindow[] = []
+  if (limit.primary) windows.push(limit.primary)
+  if (limit.secondary) windows.push(limit.secondary)
+  return windows.map((window) => ({
+    label: `Codex ${codexWindowLabel(window.window_minutes)}`,
+    percent: window.used_percent,
+    detail: formatResetIn(window.resets_at),
+  }))
+}
+
 function SidebarStatsSummary({ stats, loading, error }: ReturnType<typeof useSidebarStats>) {
   if (!stats && loading) {
     return (
@@ -386,10 +429,11 @@ function SidebarStatsSummary({ stats, loading, error }: ReturnType<typeof useSid
     ? stats.cpu.reduce((sum, core) => sum + core.usage_percent, 0) / stats.cpu.length
     : null
   const disk = stats.disks.find((item) => item.mount_point === '/') ?? stats.disks[0]
+  const codexMetrics = codexQuotaMetrics(stats.codex_usage)
 
   return (
     <div
-      className="sidebar-stats-summary flex items-center justify-between gap-3 px-2 pt-1 pb-2"
+      className="sidebar-stats-summary flex flex-wrap items-center gap-x-3 gap-y-1 px-2 pt-1 pb-2"
       data-testid="sidebar-stats-summary"
       title="Updates every 5 seconds"
     >
@@ -410,6 +454,15 @@ function SidebarStatsSummary({ stats, loading, error }: ReturnType<typeof useSid
             : 'No disk data'
         }
       />
+      {codexMetrics.map((metric, i) => (
+        <SidebarMetric
+          key={metric.label}
+          icon={i === 0 ? <Sparkles className="size-3 shrink-0" /> : <span className="w-3 shrink-0" />}
+          label={metric.label}
+          percent={metric.percent}
+          detail={metric.detail}
+        />
+      ))}
       {error && (
         <span className="shrink-0 text-[10px] text-sidebar-foreground/50" title="Last update failed">
           !

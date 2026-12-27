@@ -17,6 +17,8 @@
 | [`codex_test.go`](./codex_test.go) | Codex診断のCLI出力解析、本文取得、Skillディレクトリ一覧、パス検証、秘匿値マスク、部分エラーのHTTPテスト。 |
 | [`codex_appserver.go`](./codex_appserver.go) | ローカルCodex app-serverの起動・JSON-RPC/WebSocket中継、プロジェクト範囲内の読み取り専用履歴、会話名変更と派生会話を含む完全削除、全ページ・アーカイブ済み会話を含むプロジェクト内会話の一括削除、未送信スレッドの購読期限・切断時解放、解除結果が不確かな購読の再試行と再接続前の照合、別のCodexアプリへの明示的な委譲時に全mybox接続と監視購読を解除し、自動再購読を抑止する処理、プロセス終了時の購読状態・該当WebSocket接続解放、全登録プロジェクトの稼働中・指定時刻以降の終了セッションをthread/list走査で取得するAPI、ターン操作と承認応答、Plan/Defaultモード切替とGoalの取得・設定・一時停止・再開・削除、他プロセスの書き込み競合通知。 |
 | [`codex_appserver_test.go`](./codex_appserver_test.go) | Codex会話パスのプロジェクト境界、要求の許可リスト、読み取り専用履歴、全ページ・アーカイブ済み会話を含む一括削除と部分失敗、書き込み競合イベント、JSON-RPC ID、新規スレッド購読と購読解除、承認再試行、会話圧縮操作のテスト。 |
+| [`codex_usage.go`](./codex_usage.go) | Codex app-serverの `account/rateLimits/read` と `account/usage/read` からクォータウィンドウ・クレジット・トークン利用量を取得し、キャッシュと縮退表示を行うStats用コレクタ。 |
+| [`codex_usage_test.go`](./codex_usage_test.go) | Codex利用量のJSON解析、キャッシュと失敗時縮退、`/api/stats` への包含のテスト。 |
 | [`file_execute.go`](./file_execute.go) | Filesタブからの実行可能ファイル実行とWebSocket出力ストリーム。 |
 | [`file_execute_test.go`](./file_execute_test.go) | Filesタブの実行ストリームの統合テスト。 |
 | [`file_execution.go`](./file_execution.go) | ブラウザ切断後も継続するサーバー管理のファイル実行ジョブ、履歴、再接続、停止API。 |
@@ -32,7 +34,7 @@
 | [`osc_test.go`](./osc_test.go) | OSC処理のテスト。 |
 | [`server.go`](./server.go) | Echo HTTPサーバー、ファイルAPI、taskテンプレート取得、task trigger作成・実行API、WebSocketの登録。 |
 | [`server_test.go`](./server_test.go) | HTTP APIとファイル操作のテスト。 |
-| [`stats.go`](./stats.go) | CPU、メモリ、ディスク、ネットワーク、プロセス統計の取得。 |
+| [`stats.go`](./stats.go) | CPU、メモリ、ディスク、ネットワーク、プロセス統計とCodex利用量を含む `GET /api/stats` レスポンスの組み立て。 |
 | [`stats_test.go`](./stats_test.go) | Stats処理のテスト。 |
 | [`terminal.go`](./terminal.go) | PTYシェルとWebSocketターミナルの管理。 |
 | [`terminal_test.go`](./terminal_test.go) | ターミナル処理のテスト。 |

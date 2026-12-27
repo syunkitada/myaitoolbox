@@ -322,4 +322,39 @@ describe('AppSidebar agent navigation', () => {
     expect(screen.getByTestId('sidebar-focus-debug-content')).toHaveTextContent('f20260919_foo')
     expect(screen.getByTestId('sidebar-focus-debug-content')).toHaveTextContent('Synchronized')
   })
+
+  it('shows Codex quota usage alongside system stats', async () => {
+    const future = Math.floor(Date.now() / 1000) + 7260
+    mocks.getStats.mockResolvedValueOnce({
+      cpu: [{ id: 0, model: 'test', usage_percent: 12.5 }],
+      memory: { usage_percent: 40, used: 4, total: 10, available: 6 },
+      disks: [{ device: '/dev/sda1', mount_point: '/', fs_type: 'ext4', total: 100, used: 30, available: 70, usage_percent: 30 }],
+      codex_usage: {
+        available: true,
+        ordinary_usage_allowed: false,
+        limits: [{
+          id: 'codex',
+          credits: { has_credits: false, unlimited: false, balance: '0' },
+          primary: { used_percent: 100, window_minutes: 300, resets_at: future },
+          secondary: { used_percent: 32, window_minutes: 10080, resets_at: future + 86400 },
+        }],
+        credits: { has_credits: false, unlimited: false, balance: '0' },
+        daily_usage: [],
+      },
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={meta} project="demo" herdr={herdr} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getByTestId('sidebar-stat-codex-5h')).toHaveTextContent('100%'))
+    expect(screen.getByTestId('sidebar-stat-codex-5h')).toHaveAttribute('title', expect.stringContaining('resets in 2h'))
+    expect(screen.getByTestId('sidebar-stat-codex-1w')).toHaveTextContent('32%')
+    expect(screen.getByTestId('sidebar-stat-cpu')).toHaveTextContent('13%')
+    expect(screen.getByTestId('sidebar-stat-ram')).toHaveTextContent('40%')
+  })
 })
