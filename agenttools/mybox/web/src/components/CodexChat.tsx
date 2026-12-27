@@ -677,6 +677,56 @@ function ApprovalCard({
   )
 }
 
+type AnswerOption = { value: string; label: string; description?: string }
+
+function AnswerOptions({
+  name,
+  question,
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  name: string
+  question: string
+  options: AnswerOption[]
+  value: string
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <fieldset className="mt-1 flex min-w-0 flex-col gap-1.5" disabled={disabled}>
+      <legend className="sr-only">{question}</legend>
+      {options.map((option, index) => {
+        const selected = value === option.value
+        return (
+          <label
+            key={`${option.value}-${index}`}
+            className={cn(
+              'flex min-h-11 cursor-pointer items-start gap-2 rounded-md border bg-background px-3 py-2.5 text-xs text-foreground transition-colors',
+              selected ? 'border-primary bg-primary/5' : 'hover:bg-accent/60',
+              disabled && 'cursor-not-allowed opacity-60',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.value}
+              checked={selected}
+              onChange={() => onChange(option.value)}
+              className="mt-0.5 size-4 shrink-0 accent-primary"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{option.label}</span>
+              {option.description && <span className="mt-0.5 block text-muted-foreground">{option.description}</span>}
+            </span>
+          </label>
+        )
+      })}
+    </fieldset>
+  )
+}
+
 function UserInputCard({
   request,
   busy,
@@ -707,39 +757,42 @@ function UserInputCard({
           const id = string(question.id) || `question-${index}`
           const options = Array.isArray(question.options) ? question.options.map(record) : []
           return (
-            <label key={id} className="flex flex-col gap-1 text-xs">
+            <div key={id} className="flex flex-col gap-1 text-xs">
               <span className="font-medium">{string(question.question) || string(question.header)}</span>
               {options.length > 0 ? (
-                <select className="h-8 rounded-md border bg-background px-2 text-xs" value={answers[id] ?? ''} onChange={(event) => setAnswers((current) => ({ ...current, [id]: event.target.value }))}>
-                  <option value="">選択してください</option>
-                  {options.map((option, optionIndex) => {
-                    const label = string(option.label)
-                    return <option key={`${label}-${optionIndex}`} value={label}>{label}</option>
-                  })}
-                </select>
+                <AnswerOptions
+                  name={`${request.request_id}-${id}`}
+                  question={string(question.question) || string(question.header)}
+                  options={options.map((option) => ({ label: string(option.label), description: string(option.description), value: string(option.label) }))}
+                  value={answers[id] ?? ''}
+                  disabled={busy}
+                  onChange={(value) => setAnswers((current) => ({ ...current, [id]: value }))}
+                />
               ) : question.isSecret === true ? (
                 <input
                   type="password"
-                  className="h-8 rounded-md border bg-background px-2 text-xs"
+                  className="min-h-11 rounded-md border bg-background px-3 text-xs"
                   value={answers[id] ?? ''}
                   onChange={(event) => setAnswers((current) => ({ ...current, [id]: event.target.value }))}
                   autoComplete="off"
                   aria-label={string(question.question) || string(question.header)}
+                  disabled={busy}
                 />
               ) : (
                 <textarea
-                  className="min-h-16 resize-y rounded-md border bg-background p-2 text-xs"
+                  className="min-h-20 resize-y rounded-md border bg-background p-3 text-xs"
                   value={answers[id] ?? ''}
                   onChange={(event) => setAnswers((current) => ({ ...current, [id]: event.target.value }))}
                   aria-label={string(question.question) || string(question.header)}
+                  disabled={busy}
                 />
               )}
-            </label>
+            </div>
           )
         })}
       </div>
       <div className="mt-3 flex justify-end">
-        <Button size="xs" className="cursor-pointer" disabled={busy || questions.length === 0 || questions.some((question, index) => !(answers[string(question.id) || `question-${index}`] ?? '').trim())}>
+        <Button size="xs" className="min-h-11 w-full cursor-pointer sm:w-auto" disabled={busy || questions.length === 0 || questions.some((question, index) => !(answers[string(question.id) || `question-${index}`] ?? '').trim())}>
           {busy ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Send className="mr-1 size-3" />}回答する
         </Button>
       </div>
@@ -806,25 +859,26 @@ function AsyncUserInputCard({
           const answeredText = (questionItemId ? answered.get(questionItemId) : undefined) ?? submitted[questionItemId]
           const selected = answers[questionItemId] ?? ''
           return (
-            <label key={questionItemId || `question-${index}`} data-async-question-id={questionItemId} className="flex flex-col gap-1 text-xs">
+            <div key={questionItemId || `question-${index}`} data-async-question-id={questionItemId} className="flex flex-col gap-1 text-xs">
               <span className="font-medium">{title}</span>
               {answeredText !== undefined ? (
                 <span className="rounded-md bg-background/70 px-2 py-1.5">回答済み: {answeredText}</span>
               ) : options.length > 0 ? (
                 <>
-                  <select
-                    className="h-8 rounded-md border bg-background px-2 text-xs text-foreground"
+                  <AnswerOptions
+                    name={questionItemId || `question-${index}`}
+                    question={title}
+                    options={[
+                      ...options.map((option, optionIndex) => ({ label: option, value: String(optionIndex) })),
+                      { label: 'その他を入力', value: 'other' },
+                    ]}
                     value={selected}
-                    onChange={(event) => setAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
                     disabled={busy || pending}
-                  >
-                    <option value="">選択してください</option>
-                    {options.map((option, optionIndex) => <option key={`${option}-${optionIndex}`} value={String(optionIndex)}>{option}</option>)}
-                    <option value="other">その他を入力</option>
-                  </select>
+                    onChange={(value) => setAnswers((current) => ({ ...current, [questionItemId]: value }))}
+                  />
                   {selected === 'other' && (
                     <textarea
-                      className="min-h-16 resize-y rounded-md border bg-background p-2 text-xs text-foreground"
+                      className="min-h-20 resize-y rounded-md border bg-background p-3 text-xs text-foreground"
                       value={otherAnswers[questionItemId] ?? ''}
                       onChange={(event) => setOtherAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
                       aria-label={`${title}への自由入力`}
@@ -834,20 +888,20 @@ function AsyncUserInputCard({
                 </>
               ) : (
                 <textarea
-                  className="min-h-16 resize-y rounded-md border bg-background p-2 text-xs text-foreground"
+                  className="min-h-20 resize-y rounded-md border bg-background p-3 text-xs text-foreground"
                   value={otherAnswers[questionItemId] ?? ''}
                   onChange={(event) => setOtherAnswers((current) => ({ ...current, [questionItemId]: event.target.value }))}
                   aria-label={title}
                   disabled={busy || pending}
                 />
               )}
-            </label>
+            </div>
           )
         })}
       </div>
       {replies.length > 0 && (
         <div className="mt-3 flex justify-end">
-          <Button size="xs" className="cursor-pointer" disabled={busy || pending}>
+          <Button size="xs" className="min-h-11 w-full cursor-pointer sm:w-auto" disabled={busy || pending}>
             {busy || pending ? <Loader2 className="mr-1 size-3 animate-spin" /> : <Send className="mr-1 size-3" />}
             {pending ? '送信中…' : `回答を送信${replies.length > 1 ? `（${replies.length}件）` : ''}`}
           </Button>
@@ -1225,7 +1279,7 @@ export function CodexChat({
       .find((element) => element.dataset.asyncQuestionId === firstQuestionId)
     if (!target) return
     target.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-    target.querySelector<HTMLElement>('select:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true })
+    target.querySelector<HTMLElement>('input[type="radio"]:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true })
   }, [unansweredQuestionIDs])
 
   useEffect(() => {

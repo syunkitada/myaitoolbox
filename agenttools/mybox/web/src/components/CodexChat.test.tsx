@@ -165,7 +165,7 @@ describe('CodexChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '質問を見る' }))
 
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
-    expect(document.activeElement).toBe(firstQuestion.querySelector('select'))
+    expect(document.activeElement).toBe(firstQuestion.querySelector('input[type="radio"]'))
   })
 
   it('updates the unanswered count after an accepted answer and jumps to the next question', async () => {
@@ -198,9 +198,8 @@ describe('CodexChat', () => {
     if (!firstQuestion || !nextQuestion) throw new Error('Async question fields were not rendered')
     const scrollIntoView = vi.fn()
     nextQuestion.scrollIntoView = scrollIntoView
-    const firstSelect = firstQuestion.querySelector<HTMLSelectElement>('select')
-    if (!firstSelect) throw new Error('First async question has no options field')
-    fireEvent.change(firstSelect, { target: { value: '0' } })
+    const firstOption = within(firstQuestion).getByRole('radio', { name: 'HTTPSのみ' })
+    fireEvent.click(firstOption)
     fireEvent.click(screen.getByRole('button', { name: '回答を送信' }))
 
     const socket = MockWebSocket.latest
@@ -211,11 +210,48 @@ describe('CodexChat', () => {
     await act(async () => socket?.emit({ type: 'prompt_started', request_id: answerRequest?.request_id }))
 
     expect(await screen.findByText('1件の未回答の質問があります')).toBeInTheDocument()
-    await waitFor(() => expect(nextQuestion.querySelector('select')).not.toBeDisabled())
+    await waitFor(() => expect(nextQuestion.querySelector('input[type="radio"]')).not.toBeDisabled())
     fireEvent.click(screen.getByRole('button', { name: '質問を見る' }))
 
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' })
-    expect(document.activeElement).toBe(nextQuestion.querySelector('select'))
+    expect(document.activeElement).toBe(nextQuestion.querySelector('input[type="radio"]'))
+  })
+
+  it('answers app-server questions with large radio choices and sends the selected answer', async () => {
+    renderCodexChat()
+    await selectThread()
+    await screen.findByText(/I will update the/)
+
+    const socket = MockWebSocket.latest
+    socket?.emit({
+      type: 'server_request',
+      request_id: 'question-1',
+      method: 'item/tool/requestUserInput',
+      params: {
+        questions: [{
+          id: 'scope',
+          header: '対象',
+          question: 'どの方式に対応しますか？',
+          options: [
+            { label: 'HTTPSのみ', description: '暗号化された接続' },
+            { label: 'HTTPSとSSH', description: 'SSH接続も含める' },
+          ],
+        }],
+      },
+    })
+
+    const option = await screen.findByRole('radio', { name: /HTTPSのみ/ })
+    expect(option.closest('label')).toHaveClass('min-h-11')
+    fireEvent.click(option)
+    expect(option).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: '回答する' }))
+
+    await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({
+      type: 'respond',
+      request_id: 'question-1',
+      decision: 'respond',
+      answers: { scope: { answers: ['HTTPSのみ'] } },
+    })))
   })
 
   it('opens absolute file links in a registered worktree project', async () => {
