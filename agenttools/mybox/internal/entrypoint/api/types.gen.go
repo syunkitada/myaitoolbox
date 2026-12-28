@@ -645,13 +645,14 @@ type Task struct {
 	Created       *time.Time `json:"created,omitempty"`
 	Due           *string    `json:"due,omitempty"`
 	Id            string     `json:"id"`
+	JiraUrl       *string    `json:"jira_url,omitempty"`
 	PendingReason *string    `json:"pending_reason,omitempty"`
 	PendingUntil  *string    `json:"pending_until,omitempty"`
 	Project       *string    `json:"project,omitempty"`
 	Status        TaskStatus `json:"status"`
 	Tags          *[]string  `json:"tags,omitempty"`
 
-	// Title Task directory basename (at most 80 Unicode characters). It is derived from id and is not stored in task.md frontmatter.
+	// Title Task title from task.md frontmatter, falling back to the task directory basename.
 	Title string `json:"title"`
 }
 

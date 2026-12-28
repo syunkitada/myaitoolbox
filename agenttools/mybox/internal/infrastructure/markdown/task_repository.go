@@ -24,6 +24,8 @@ func NewTaskRepository(root string) *TaskRepository {
 }
 
 type taskFields struct {
+	Title         string   `yaml:"title"`
+	JiraURL       string   `yaml:"jira_url"`
 	Status        string   `yaml:"status"`
 	Due           string   `yaml:"due"`
 	PendingUntil  string   `yaml:"pending_until"`
@@ -31,7 +33,7 @@ type taskFields struct {
 	Tags          []string `yaml:"tags"`
 }
 
-var deprecatedTaskMetadataKeys = []string{"title", "priority", "agent_kind", "assignee", "description"}
+var deprecatedTaskMetadataKeys = []string{"priority", "agent_kind", "assignee", "description"}
 
 func (r *TaskRepository) List(ctx context.Context) ([]domain.Task, error) {
 	return r.list(filepath.Join(r.root, "_tasks"))
@@ -84,7 +86,8 @@ func (r *TaskRepository) readTaskFile(path string, id string, archived bool) (*d
 	f.Status = normalizeStoredTaskStatus(f.Status)
 	return &domain.Task{
 		ID:            id,
-		Title:         id,
+		Title:         firstNonEmpty(f.Title, id),
+		JiraURL:       f.JiraURL,
 		Status:        domain.TaskStatus(f.Status),
 		Due:           f.Due,
 		PendingUntil:  f.PendingUntil,
@@ -105,6 +108,13 @@ func normalizeStoredTaskStatus(status string) string {
 	default:
 		return status
 	}
+}
+
+func firstNonEmpty(value, fallback string) string {
+	if strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
 }
 
 // createdFromTaskID derives the creation time from the leading YYYYMMDD
@@ -303,7 +313,6 @@ func (r *TaskRepository) Update(ctx context.Context, task domain.Task) error {
 	delete(fm, "created_at")
 	delete(fm, "type")
 	delete(fm, "task_kind")
-	delete(fm, "title")
 	fm["status"] = string(task.Status)
 	fm["due"] = task.Due
 	if task.Tags == nil {

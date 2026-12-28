@@ -1874,7 +1874,9 @@ components:
           type: string
         title:
           type: string
-          description: Task directory basename (at most 80 Unicode characters). It is derived from id and is not stored in task.md frontmatter.
+          description: Task title from task.md frontmatter, falling back to the task directory basename.
+        jira_url:
+          type: string
         status:
           $ref: "#/components/schemas/TaskStatus"
         due:

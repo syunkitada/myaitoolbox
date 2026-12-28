@@ -1,14 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { KanbanBoard } from './KanbanBoard'
 import { DialogsProvider } from '../components/AppDialogs'
-import { api, HerdrOverview, Task } from '../api/client'
+import { api, ApiError, FileContent, HerdrOverview, Task } from '../api/client'
 
 vi.mock('../api/client', () => ({
+  ApiError: class ApiError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status } },
   api: {
     listTasks: vi.fn(),
     getHerdrOverview: vi.fn(),
+    startTaskAgent: vi.fn(),
+    getFileContent: vi.fn(),
+    createCodexThread: vi.fn(),
+    createFile: vi.fn(),
+    saveFileContent: vi.fn(),
     updateTask: vi.fn(),
     listFiles: vi.fn(),
     archiveTask: vi.fn(),
@@ -16,12 +22,16 @@ vi.mock('../api/client', () => ({
   },
 }))
 
-function renderBoard(herdrOverview?: HerdrOverview | null, path = '/projects/test') {
+function renderBoard(herdrOverview?: HerdrOverview | null, path = '/projects/test', onOpenCodexSession?: (project: string, threadId: string) => void) {
   window.history.replaceState({}, '', path)
+  function CurrentPath() {
+    return <span data-testid="current-path">{useLocation().pathname}</span>
+  }
   return render(
     <MemoryRouter>
       <DialogsProvider>
-        <KanbanBoard herdrOverview={herdrOverview} />
+        <KanbanBoard herdrOverview={herdrOverview} onOpenCodexSession={onOpenCodexSession} />
+        <CurrentPath />
       </DialogsProvider>
     </MemoryRouter>,
   )
@@ -48,6 +58,98 @@ describe('KanbanBoard', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    localStorage.removeItem('mybox.board.displayMode')
+  })
+
+  it('switches between task titles and directory names and persists the choice', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Readable title', status: 'todo' }])
+    renderBoard()
+    expect(await screen.findByText('Readable title')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle task display mode' }))
+    expect(await screen.findByText('folder-name')).toBeInTheDocument()
+    expect(localStorage.getItem('mybox.board.displayMode')).toBe('directory')
+  })
+
+  it('shows a Jira link that opens in another tab', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Readable title', status: 'todo', jira_url: 'https://jira.example/browse/ABC-1' }])
+    renderBoard()
+    const link = await screen.findByRole('link', { name: 'Open Jira issue' })
+    expect(link).toHaveAttribute('href', 'https://jira.example/browse/ABC-1')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('starts a task chat from the card', async () => {
+    vi.mocked(api.getFileContent).mockResolvedValue({ path: '_tasks/t1/metadata.json', content: '{"agent_kind":"codex","session_id":"thread-1"}' })
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/test/board', onOpenCodexSession)
+    await screen.findByText('Todo item')
+    fireEvent.click(screen.getAllByRole('button', { name: /Chat/ })[0])
+    await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledWith('test', 'thread-1'))
+  })
+
+  it('creates and links a Codex conversation when task metadata has no session', async () => {
+    vi.mocked(api.getFileContent).mockReset()
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockRejectedValue(new ApiError(404, 'not found'))
+    vi.mocked(api.createCodexThread).mockReset()
+    vi.mocked(api.createCodexThread).mockResolvedValue({ thread_id: 'new-thread', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test' })
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/test/board', onOpenCodexSession)
+    await screen.findByText('Todo item')
+    fireEvent.click(screen.getAllByRole('button', { name: /Chat/ })[0])
+    await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledWith('test', 'new-thread'))
+    expect(api.createCodexThread).toHaveBeenCalledWith('test')
+    expect(api.saveFileContent).toHaveBeenCalledWith('_tasks/t1/metadata.json', expect.stringContaining('new-thread'), 'test')
+  })
+
+  it('opens a newly created conversation even when task metadata cannot be saved', async () => {
+    vi.mocked(api.getFileContent).mockReset()
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockRejectedValue(new ApiError(404, 'not found'))
+    vi.mocked(api.createCodexThread).mockReset()
+    vi.mocked(api.createCodexThread).mockResolvedValue({ thread_id: 'new-thread', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test' })
+    vi.mocked(api.saveFileContent).mockRejectedValue(new Error('disk unavailable'))
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/test/board', onOpenCodexSession)
+    await screen.findByText('Todo item')
+    fireEvent.click(screen.getAllByRole('button', { name: /Chat/ })[0])
+    await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledWith('test', 'new-thread'))
+    expect(await screen.findByText('disk unavailable')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /Chat/ })[0])
+    await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledTimes(2))
+    expect(api.createCodexThread).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares one in-flight conversation creation across rapid Chat clicks', async () => {
+    vi.mocked(api.getFileContent).mockReset()
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    let finishMetadataLookup!: (value: FileContent) => void
+    vi.mocked(api.getFileContent).mockReturnValue(new Promise((resolve) => { finishMetadataLookup = resolve }))
+    vi.mocked(api.createCodexThread).mockReset()
+    vi.mocked(api.createCodexThread).mockResolvedValue({ thread_id: 'shared-thread', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test' })
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/test/board', onOpenCodexSession)
+    await screen.findByText('Todo item')
+    const chatButton = screen.getAllByRole('button', { name: /Chat/ })[0]
+    fireEvent.click(chatButton)
+    fireEvent.click(chatButton)
+    await waitFor(() => expect(api.getFileContent).toHaveBeenCalledTimes(1))
+    finishMetadataLookup({ path: '_tasks/t1/metadata.json', content: '{}' })
+    await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledTimes(2))
+    expect(api.createCodexThread).toHaveBeenCalledTimes(1)
+    expect(onOpenCodexSession).toHaveBeenNthCalledWith(1, 'test', 'shared-thread')
+    expect(onOpenCodexSession).toHaveBeenNthCalledWith(2, 'test', 'shared-thread')
+  })
+
+  it('opens task.md in a modal using the Markdown viewer', async () => {
+    vi.mocked(api.getFileContent).mockResolvedValue({ path: '_tasks/t1/task.md', content: '---\ntitle: Todo item\n---\n\n# Task details\n\n**Rendered markdown**' })
+    renderBoard()
+    await screen.findByText('Todo item')
+    fireEvent.click(screen.getAllByRole('button', { name: /task\.md/ })[0])
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Task details')
+    expect(screen.getByRole('heading', { name: 'Task details' })).toBeInTheDocument()
+    expect(screen.getByText('Rendered markdown')).toBeInTheDocument()
   })
 
   it('renders four board columns and preserves each waiting status section', async () => {

@@ -388,7 +388,7 @@ export default function App() {
                   <Route path="/projects/:project/browser" element={<WebBrowserPage key={project} />} />
                   <Route
                     path="/projects/:project/board"
-                    element={<KanbanBoard key={project} herdrOverview={herdr.overview} />}
+                    element={<KanbanBoard key={project} herdrOverview={herdr.overview} onOpenCodexSession={handleOpenCodexSession} />}
                   />
                   <Route
                     path="/projects/:project/git"
@@ -419,7 +419,7 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <Route path="/board" element={<KanbanBoard />} />
+                  <Route path="/board" element={<KanbanBoard onOpenCodexSession={handleOpenCodexSession} />} />
                   <Route path="*" element={<Navigate to="/projects" replace />} />
                 </>
               )}

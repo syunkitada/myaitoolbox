@@ -19,6 +19,7 @@ const (
 type Task struct {
 	ID            string
 	Title         string
+	JiraURL       string
 	Status        TaskStatus
 	Due           string
 	PendingUntil  string

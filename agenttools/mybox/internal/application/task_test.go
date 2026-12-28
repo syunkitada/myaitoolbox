@@ -98,7 +98,7 @@ func TestTaskUpdatePreservesDeprecatedMetadataInExistingFile(t *testing.T) {
 	assert.Contains(t, string(updated), "agent_kind: opencode")
 	assert.Contains(t, string(updated), "assignee: owner")
 	assert.Contains(t, string(updated), "description: legacy summary")
-	assert.NotContains(t, string(updated), "title:")
+	assert.Contains(t, string(updated), "title: legacy task")
 }
 
 func TestTaskCreateFromContent(t *testing.T) {
@@ -109,7 +109,7 @@ func TestTaskCreateFromContent(t *testing.T) {
 	task, err := uc.CreateFromContent(ctx, "20260927_daily-report", content, []string{"scheduled"})
 	require.NoError(t, err)
 	assert.Equal(t, "20260927_daily-report", task.ID)
-	assert.Equal(t, "20260927_daily-report", task.Title)
+	assert.Equal(t, "Daily report", task.Title)
 	assert.Equal(t, domain.TaskStatusTodo, task.Status)
 	assert.Equal(t, []string{"scheduled"}, task.Tags)
 
@@ -119,7 +119,7 @@ func TestTaskCreateFromContent(t *testing.T) {
 	assert.NotContains(t, string(data), "agent_kind:")
 	assert.NotContains(t, string(data), "assignee:")
 	assert.NotContains(t, string(data), "description:")
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: Daily report")
 	assert.Contains(t, string(data), "custom: preserve")
 	assert.Contains(t, string(data), "Prepare the report.")
 }
@@ -130,11 +130,11 @@ func TestTaskCreateFromContentUsesDirectoryAsTitle(t *testing.T) {
 	content := "---\ntitle: Daily report\n---\n\nGenerated report."
 	task, err := uc.CreateFromContent(ctx, "20260927_daily-report-2", content, nil)
 	require.NoError(t, err)
-	assert.Equal(t, task.ID, task.Title)
+	assert.Equal(t, "Daily report", task.Title)
 
 	data, err := os.ReadFile(filepath.Join(uc.ProjectPath, "_tasks", task.ID, "task.md"))
 	require.NoError(t, err)
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: Daily report")
 }
 
 func TestTaskCreateUsesProvidedContent(t *testing.T) {
@@ -150,7 +150,7 @@ func TestTaskCreateUsesProvidedContent(t *testing.T) {
 	assert.NotContains(t, string(data), "agent_kind:")
 	assert.NotContains(t, string(data), "assignee:")
 	assert.NotContains(t, string(data), "description:")
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: Draft")
 	assert.Contains(t, string(data), "## Custom body")
 	assert.Contains(t, string(data), "- supplied by the user")
 }
@@ -170,7 +170,7 @@ func TestTaskCreateStripsDeprecatedMetadataFromProjectTemplate(t *testing.T) {
 	assert.NotContains(t, string(data), "agent_kind:")
 	assert.NotContains(t, string(data), "assignee:")
 	assert.NotContains(t, string(data), "description:")
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: Project template task")
 	assert.Contains(t, string(data), "Project template body")
 }
 

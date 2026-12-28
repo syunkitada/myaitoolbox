@@ -9,18 +9,21 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import { HerdrOverview, Task, TaskStatus, api } from '../api/client'
-import { encodePath, getProject, projectUrl } from '../utils/routes'
+import { ApiError, HerdrOverview, Task, TaskStatus, api } from '../api/client'
+import { appUrl, encodePath, getProject, projectUrl, projectUrlFor } from '../utils/routes'
 import { Button } from '../components/ui/button'
 import { NewTaskDialog } from '../components/NewTaskDialog'
 import { useDialogs } from '../components/AppDialogs'
-import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2 } from 'lucide-react'
+import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2, Ticket, MessageSquareText, FileText } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DueBadge, PendingBadge, ProjectBadge, TagBadge } from '../components/badges'
 import { StatusBadge } from '../components/herdr-status'
 import { TaskProgress } from '../components/TaskProgress'
 import { extractMarkdownTaskProgress } from '../utils/markdown'
 import { taskAgentName } from '../utils/herdr-file-agent'
+import { codexSessionIdFromTaskMetadata } from '../utils/task-codex-metadata'
+import { splitFrontmatter } from '../utils/markdown'
+import { RichMarkdown } from '../components/RichMarkdown'
 
 const TASK_STATUSES: TaskStatus[] = [
   'todo',
@@ -80,15 +83,18 @@ function dueClass(due: string): string {
 
 interface TaskCardProps {
   task: Task
+  displayMode: 'directory' | 'title'
   herdrOverview?: HerdrOverview | null
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
+  onStartChat: (task: Task) => void
+  onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
 }
 
-function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProject, readonly }: TaskCardProps) {
+function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelete, onStartChat, onPreview, showProject, readonly }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
     data: { task },
@@ -143,9 +149,15 @@ function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProjec
             className="h-auto w-full min-w-0 max-w-full justify-start p-0 text-left whitespace-normal break-words"
             onClick={() => onOpen(task)}
           >
-            {task.title}
+            {displayMode === 'directory' ? task.id : task.title}
           </Button>
         </div>
+        {task.jira_url && (
+          <a href={task.jira_url} target="_blank" rel="noopener noreferrer" aria-label="Open Jira issue" title={task.jira_url}
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+            <Ticket className="h-4 w-4" />
+          </a>
+        )}
         {!readonly && (
           <div className="relative shrink-0">
             <Button
@@ -208,6 +220,10 @@ function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProjec
         )}
       </div>
       <TaskProgress {...taskProgress} className="mt-1.5" />
+      <div className="mt-2 flex gap-1">
+        <Button variant="outline" size="xs" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onStartChat(task) }}><MessageSquareText className="mr-1 h-3 w-3" />Chat</Button>
+        <Button variant="outline" size="xs" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPreview(task) }}><FileText className="mr-1 h-3 w-3" />task.md</Button>
+      </div>
       <div className="board-card-meta mt-1.5 flex flex-wrap gap-1">
         {showProject && task.project && <ProjectBadge>{task.project}</ProjectBadge>}
         {agent && (
@@ -231,6 +247,7 @@ function TaskCard({ task, herdrOverview, onOpen, onArchive, onDelete, showProjec
 }
 
 interface ColumnProps {
+  displayMode: 'directory' | 'title'
   status: TaskStatus
   label: string
   tasks: Task[]
@@ -239,11 +256,14 @@ interface ColumnProps {
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
+  onStartChat: (task: Task) => void
+  onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
 }
 
 function Column({
+  displayMode,
   status,
   label,
   tasks,
@@ -252,6 +272,8 @@ function Column({
   onOpen,
   onArchive,
   onDelete,
+  onStartChat,
+  onPreview,
   showProject,
   readonly,
 }: ColumnProps) {
@@ -276,10 +298,13 @@ function Column({
           <TaskCard
             key={`${t.project ?? ''}/${t.id}`}
             task={t}
+            displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[t.project ?? ''] : herdrOverview}
             onOpen={onOpen}
             onArchive={onArchive}
             onDelete={onDelete}
+            onStartChat={onStartChat}
+            onPreview={onPreview}
             showProject={showProject}
             readonly={readonly}
           />
@@ -295,6 +320,7 @@ function Column({
 }
 
 interface WaitingSectionProps {
+  displayMode: 'directory' | 'title'
   status: TaskStatus
   tasks: Task[]
   herdrOverview?: HerdrOverview | null
@@ -302,11 +328,14 @@ interface WaitingSectionProps {
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
+  onStartChat: (task: Task) => void
+  onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
 }
 
 function WaitingSection({
+  displayMode,
   status,
   tasks,
   herdrOverview,
@@ -314,6 +343,8 @@ function WaitingSection({
   onOpen,
   onArchive,
   onDelete,
+  onStartChat,
+  onPreview,
   showProject,
   readonly,
 }: WaitingSectionProps) {
@@ -338,10 +369,13 @@ function WaitingSection({
           <TaskCard
             key={`${task.project ?? ''}/${task.id}`}
             task={task}
+            displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[task.project ?? ''] : herdrOverview}
             onOpen={onOpen}
             onArchive={onArchive}
             onDelete={onDelete}
+            onStartChat={onStartChat}
+            onPreview={onPreview}
             showProject={showProject}
             readonly={readonly}
           />
@@ -357,23 +391,29 @@ function WaitingSection({
 }
 
 interface WaitingColumnProps {
+  displayMode: 'directory' | 'title'
   tasksByStatus: Readonly<Record<TaskStatus, Task[]>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
+  onStartChat: (task: Task) => void
+  onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
 }
 
 function WaitingColumn({
+  displayMode,
   tasksByStatus,
   herdrOverview,
   herdrOverviews,
   onOpen,
   onArchive,
   onDelete,
+  onStartChat,
+  onPreview,
   showProject,
   readonly,
 }: WaitingColumnProps) {
@@ -395,11 +435,14 @@ function WaitingColumn({
             key={status}
             status={status}
             tasks={tasksByStatus[status]}
+            displayMode={displayMode}
             herdrOverview={herdrOverview}
             herdrOverviews={herdrOverviews}
             onOpen={onOpen}
             onArchive={onArchive}
             onDelete={onDelete}
+            onStartChat={onStartChat}
+            onPreview={onPreview}
             showProject={showProject}
             readonly={readonly}
           />
@@ -409,11 +452,23 @@ function WaitingColumn({
   )
 }
 
-export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview | null }) {
+export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOverview?: HerdrOverview | null; onOpenCodexSession?: (project: string, threadId: string) => void }) {
+  const [displayMode, setDisplayMode] = useState<'directory' | 'title'>(() => {
+    try {
+      return localStorage.getItem('mybox.board.displayMode') === 'directory' ? 'directory' : 'title'
+    } catch {
+      return 'title'
+    }
+  })
   const [tasks, setTasks] = useState<Task[]>([])
   const [globalHerdrOverviews, setGlobalHerdrOverviews] = useState<Record<string, HerdrOverview>>({})
   const [error, setError] = useState<string | null>(null)
   const [newTaskOpen, setNewTaskOpen] = useState(false)
+  const [taskMarkdown, setTaskMarkdown] = useState<{ task: Task; content: string } | null>(null)
+  const [taskMarkdownLoading, setTaskMarkdownLoading] = useState(false)
+  const [taskChatThreads, setTaskChatThreads] = useState<Record<string, string>>({})
+  const taskChatThreadsRef = useRef<Record<string, string>>({})
+  const taskChatRequestsRef = useRef<Map<string, Promise<string>>>(new Map())
   const navigate = useNavigate()
   const { confirm } = useDialogs()
   const currentProject = getProject()
@@ -518,6 +573,75 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
     setNewTaskOpen(true)
   }
 
+  const handleStartChat = useCallback(async (task: Task) => {
+    const targetProject = task.project || currentProject
+    if (!targetProject || !onOpenCodexSession) return
+    const taskKey = `${targetProject}/${task.id}`
+    const openTaskThread = (threadId: string) => onOpenCodexSession(targetProject, threadId)
+    try {
+      const cachedThreadId = taskChatThreadsRef.current[taskKey] ?? taskChatThreads[taskKey]
+      if (cachedThreadId) {
+        openTaskThread(cachedThreadId)
+        return
+      }
+      let request = taskChatRequestsRef.current.get(taskKey)
+      if (!request) {
+        request = (async () => {
+          const metadataPath = `_tasks/${encodePath(task.id)}/metadata.json`
+          let metadata: Record<string, unknown> = {}
+          try {
+            const { content } = await api.getFileContent(metadataPath, targetProject)
+            const parsed: unknown = JSON.parse(content)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metadata = parsed as Record<string, unknown>
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 404)) throw error
+          }
+          let threadId = codexSessionIdFromTaskMetadata(JSON.stringify(metadata))
+          if (threadId) return threadId
+
+          const thread = await api.createCodexThread(targetProject)
+          threadId = thread.thread_id
+          taskChatThreadsRef.current[taskKey] = threadId
+          setTaskChatThreads((current) => ({ ...current, [taskKey]: threadId! }))
+          try {
+            await api.createFile(metadataPath, targetProject)
+          } catch (error) {
+            if (!(error instanceof ApiError && error.status === 409)) {
+              setError(error instanceof Error ? error.message : String(error))
+              return threadId
+            }
+          }
+          try {
+            await api.saveFileContent(metadataPath, JSON.stringify({ ...metadata, agent_kind: 'codex', session_id: threadId }, null, 2), targetProject)
+          } catch (error) {
+            setError(error instanceof Error ? error.message : String(error))
+          }
+          return threadId
+        })()
+        taskChatRequestsRef.current.set(taskKey, request)
+      }
+      openTaskThread(await request)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      taskChatRequestsRef.current.delete(taskKey)
+    }
+  }, [currentProject, onOpenCodexSession, taskChatThreads])
+
+  const handlePreview = useCallback(async (task: Task) => {
+    const project = task.project || currentProject
+    setTaskMarkdownLoading(true)
+    try {
+      const { content } = await api.getFileContent(`_tasks/${encodePath(task.id)}/task.md`, project)
+      const split = splitFrontmatter(content)
+      setTaskMarkdown({ task, content: split.has ? split.body : content })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setTaskMarkdownLoading(false)
+    }
+  }, [currentProject])
+
   const handleArchive = useCallback(
     (task: Task) => {
       void (async () => {
@@ -574,14 +698,19 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
             </p>
           )}
         </div>
-        {!isGlobal && (
-          <div className="flex gap-2">
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" aria-label="Toggle task display mode" onClick={() => setDisplayMode((mode) => {
+            const next = mode === 'title' ? 'directory' : 'title'
+            try { localStorage.setItem('mybox.board.displayMode', next) } catch { /* storage may be unavailable */ }
+            return next
+          })}>{displayMode === 'title' ? 'Title' : 'Directory'}</Button>
+          {!isGlobal && (
             <Button variant="outline" size="sm" className="cursor-pointer" onClick={handleNewTask}>
               <ListPlus />
               <span>New task</span>
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {error && (
         <div className="error-banner my-2 flex items-center justify-between rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
@@ -592,6 +721,7 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
         <div className="board grid grid-cols-4 items-start gap-2.5 max-md:flex max-md:gap-3 max-md:overflow-x-auto max-md:pb-2">
           {(['todo', 'doing'] as const).map((status) => (
             <Column
+              displayMode={displayMode}
               key={status}
               status={status}
               label={STATUS_LABELS[status]}
@@ -601,21 +731,27 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
               onOpen={handleOpen}
               onArchive={handleArchive}
               onDelete={handleDelete}
+              onStartChat={handleStartChat}
+              onPreview={handlePreview}
               showProject={isGlobal}
               readonly={isGlobal}
             />
           ))}
           <WaitingColumn
+            displayMode={displayMode}
             tasksByStatus={tasksByStatus}
             herdrOverview={herdrOverview}
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
             onArchive={handleArchive}
             onDelete={handleDelete}
+            onStartChat={handleStartChat}
+            onPreview={handlePreview}
             showProject={isGlobal}
             readonly={isGlobal}
           />
           <Column
+            displayMode={displayMode}
             status="done"
             label={STATUS_LABELS.done}
             tasks={tasksByStatus.done}
@@ -624,6 +760,8 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
             onOpen={handleOpen}
             onArchive={handleArchive}
             onDelete={handleDelete}
+              onStartChat={handleStartChat}
+              onPreview={handlePreview}
             showProject={isGlobal}
             readonly={isGlobal}
           />
@@ -638,6 +776,37 @@ export function KanbanBoard({ herdrOverview }: { herdrOverview?: HerdrOverview |
         }}
         onError={(message) => setError(message)}
       />
+      {taskMarkdownLoading && <div role="status" className="fixed inset-0 z-[100] grid place-items-center bg-black/40">Loading task.md…</div>}
+      {taskMarkdown && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onClick={() => setTaskMarkdown(null)}>
+          <section role="dialog" aria-modal="true" aria-labelledby="task-markdown-title" className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-lg border bg-card p-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <header className="mb-3 flex items-center justify-between gap-2">
+              <h2 id="task-markdown-title" className="text-lg font-semibold">{taskMarkdown.task.title} — task.md</h2>
+              <Button variant="ghost" size="sm" aria-label="Close task.md" onClick={() => setTaskMarkdown(null)}>Close</Button>
+            </header>
+            <div className="min-h-0 overflow-auto">
+              <RichMarkdown
+                text={taskMarkdown.content}
+                relativeTo={`_tasks/${taskMarkdown.task.id}/task.md`}
+                linkUrl={(resolved) => appUrl(projectUrlFor(taskMarkdown.task.project || currentProject, `/dashboard/files/${encodePath(resolved)}`))}
+                imageUrl={(resolved) => {
+                  const params = new URLSearchParams({ path: resolved })
+                  const project = taskMarkdown.task.project || currentProject
+                  if (project) params.set('project', project)
+                  return appUrl(`/api/files/raw?${params.toString()}`)
+                }}
+                dataUrl={(resolved) => {
+                  const params = new URLSearchParams({ path: resolved })
+                  const project = taskMarkdown.task.project || currentProject
+                  if (project) params.set('project', project)
+                  return appUrl(`/api/files/raw?${params.toString()}`)
+                }}
+                preserveExtension
+              />
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

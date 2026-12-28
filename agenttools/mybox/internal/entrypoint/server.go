@@ -1489,6 +1489,7 @@ func toAPITask(t domain.Task) api.Task {
 	return api.Task{
 		Id:            t.ID,
 		Title:         t.Title,
+		JiraUrl:       strPtr(t.JiraURL),
 		Status:        api.TaskStatus(t.Status),
 		Due:           strPtr(t.Due),
 		PendingUntil:  strPtr(t.PendingUntil),

@@ -23,6 +23,7 @@ export type TaskTriggerType = 'cron' | 'file_created' | 'manual'
 export interface Task {
   id: string
   title: string
+  jira_url?: string | null
   status: TaskStatus
   due?: string | null
   pending_until?: string | null
@@ -839,7 +840,7 @@ export const api = {
   searchFiles: (opts: { q: string; showHidden?: boolean; project?: string }) =>
     request<FileSearchResponse>('GET', '/api/files/search' + qs({ q: opts.q, show_hidden: opts.showHidden }), undefined, opts.project),
   getFileGitStatus: () => request<Record<string, string>>('GET', '/api/files/git-status'),
-  createFile: (path: string) => request<void>('POST', '/api/files', { path }),
+  createFile: (path: string, project?: string) => request<void>('POST', '/api/files', { path }, project),
   createDir: (path: string) => request<void>('POST', '/api/files/dir', { path }),
   uploadFiles: (directory: string, files: File[]) => {
     const form = new FormData()
@@ -847,8 +848,8 @@ export const api = {
     for (const file of files) form.append('files', file, file.name)
     return request<void>('POST', '/api/files/upload', form)
   },
-  getFileContent: (path: string) =>
-    request<FileContent>('GET', '/api/files/content' + qs({ path })),
+  getFileContent: (path: string, project?: string) =>
+    request<FileContent>('GET', '/api/files/content' + qs({ path }), undefined, project),
 
   getHerdrOverview: (project?: string) =>
     request<HerdrOverview>('GET', '/api/herdr/overview', undefined, project),
@@ -1003,8 +1004,8 @@ export const api = {
   sendKeysHerdrPane: (paneId: string, keys: string[]) =>
     request<{ ok: boolean }>('POST', '/api/herdr/panes/send-keys', { pane_id: paneId, keys }),
 
-  saveFileContent: (path: string, content: string) =>
-    request<void>('PUT', '/api/files/content', { path, content }),
+  saveFileContent: (path: string, content: string, project?: string) =>
+    request<void>('PUT', '/api/files/content', { path, content }, project),
 
   moveFile: (oldPath: string, newPath: string) =>
     request<void>('POST', '/api/files/move', { old_path: oldPath, new_path: newPath }),

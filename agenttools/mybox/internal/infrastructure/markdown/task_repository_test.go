@@ -34,7 +34,7 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	repo := NewTaskRepository(root)
 	ctx := context.Background()
 
-	content := "---\nid: 20260801_0900_fix-login\ntitle: fix-login\nstatus: todo\npriority: medium\ntags: []\n---\n\nbody"
+	content := "---\nid: 20260801_0900_fix-login\ntitle: Fix login\njira_url: https://jira.example/browse/ABC-1\nstatus: todo\npriority: medium\ntags: []\n---\n\nbody"
 	err := repo.Create(ctx, "20260801_0900_fix-login", content)
 	require.NoError(t, err)
 
@@ -42,12 +42,13 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, "20260801_0900_fix-login", list[0].ID)
-	assert.Equal(t, "20260801_0900_fix-login", list[0].Title)
+	assert.Equal(t, "Fix login", list[0].Title)
+	assert.Equal(t, "https://jira.example/browse/ABC-1", list[0].JiraURL)
 	assert.Equal(t, domain.TaskStatusTodo, list[0].Status)
 
 	task, err := repo.Find(ctx, "20260801_0900_fix-login")
 	require.NoError(t, err)
-	assert.Equal(t, "20260801_0900_fix-login", task.Title)
+	assert.Equal(t, "Fix login", task.Title)
 
 	task.Status = domain.TaskStatusDoing
 	err = repo.Update(ctx, *task)
@@ -59,7 +60,8 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	assert.Equal(t, "body", got.Body)
 	data, err := os.ReadFile(filepath.Join(root, "_tasks", "20260801_0900_fix-login", "task.md"))
 	require.NoError(t, err)
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: Fix login")
+	assert.Contains(t, string(data), "jira_url: https://jira.example/browse/ABC-1")
 
 	err = repo.Archive(ctx, "20260801_0900_fix-login")
 	require.NoError(t, err)
@@ -94,13 +96,13 @@ func TestTaskRepositoryRenameUsesDirectoryAsTitle(t *testing.T) {
 	assert.ErrorIs(t, err, domain.ErrNotFound)
 	got, err := repo.Find(ctx, newID)
 	require.NoError(t, err)
-	assert.Equal(t, newID, got.Title)
+	assert.Equal(t, "legacy name", got.Title)
 	assert.Equal(t, domain.TaskStatusDoing, got.Status)
 	assert.Equal(t, "body", got.Body)
 
 	data, err := os.ReadFile(filepath.Join(root, "_tasks", newID, "task.md"))
 	require.NoError(t, err)
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: legacy name")
 	assert.Contains(t, string(data), "custom: keep")
 }
 
@@ -342,7 +344,7 @@ func TestTaskRepositoryLegacyMetadataIgnored(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, "20260904_legacy", "---\ntitle: legacy\ntype: adhoc\ntask_kind: adhoc\n---\n\n"))
 	task, err := repo.Find(ctx, "20260904_legacy")
 	require.NoError(t, err)
-	assert.Equal(t, "20260904_legacy", task.Title)
+	assert.Equal(t, "legacy", task.Title)
 	assert.Equal(t, domain.TaskStatusTodo, task.Status)
 
 	// Update で task_kind / type キーはフロントマターから除去される。
@@ -352,5 +354,5 @@ func TestTaskRepositoryLegacyMetadataIgnored(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), "task_kind")
 	assert.NotContains(t, string(data), "adhoc")
-	assert.NotContains(t, string(data), "title:")
+	assert.Contains(t, string(data), "title: legacy")
 }
