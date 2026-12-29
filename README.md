@@ -40,6 +40,16 @@ AIエージェント向けのツール、Go製のMCP実装、個人ワークス�
 
 起動後にWeb UIのターミナルから `./scripts/start-or-restart-mybox1111.sh` を実行すると、稼働中のmyboxを停止して、`tmux` 上の監視ループによる自動リスタートを行えます。更新したバイナリを反映するときも、この手順を使います。
 
+## myjira
+
+Jira風のローカル実験アプリは [`agenttools/myjira/`](./agenttools/myjira/) にあります。サーバーのtmuxセッション上で次のスクリプトを実行すると、Web UIをビルドして `0.0.0.0:8788` で起動し、プロセス終了時は自動で再起動します。
+
+```bash
+./scripts/start-or-restart-myjira8788.sh
+```
+
+同じスクリプトをもう一度実行すると稼働中のmyjiraを停止します。停止後に再実行すると再起動します。ブラウザからは `http://localhost:8788` を開きます。
+
 ## myboxの実行環境
 
 myboxを運用するには、次の実行環境・ツールを用意します。
@@ -56,6 +66,6 @@ myboxを運用するには、次の実行環境・ツールを用意します。
 | [`agenttools/`](./agenttools/) | MCPサーバやAIエージェントと連携するツール群。 |
 | [`docs/`](./docs/) | Goプロジェクトで共有する設計・構成・技術スタックの参考資料。 |
 | [`inbox/`](./inbox/) | 作業中の検証環境、提案、メモ。READMEは必須ではない領域。 |
-| [`scripts/`](./scripts/) | mybox、Tailscale、myntfyの運用補助スクリプト。 |
+| [`scripts/`](./scripts/) | mybox、myjira、Tailscale、myntfyの運用補助スクリプト。 |
 | [`.gitignore`](./.gitignore) | リポジトリ共通の除外設定。 |
 | [`README.md`](./README.md) | リポジトリ全体の入口。本文書。 |

@@ -1,0 +1,25 @@
+# myslack
+
+ローカルのAI開発実験向けSlack風アプリです。GoサーバーがReact Web UI、Slack風HTTP API、Streamable HTTP MCPを提供し、SQLiteデータを共有します。
+
+## Index
+
+| パス | 役割 |
+| --- | --- |
+| [`cmd/`](./cmd/) | myslackサーバーの起動コマンド。 |
+| [`web/`](./web/) | React/Vite Web UI。 |
+| [`go.mod`](./go.mod) | Goモジュールと依存関係。 |
+| [`README.md`](./README.md) | 起動方法とAPI/MCPの説明。 |
+
+## 起動
+
+```bash
+cd web && npm install && npm run build
+cd .. && go run ./cmd/myslack -addr :8787 -db myslack.db
+```
+
+既定では `127.0.0.1:8787` のみで待ち受けます。ブラウザで `http://localhost:8787` を開きます。初期ユーザーはAlice (`xoxb-alice-local`) とBob (`xoxb-bob-local`)、チャンネルはgeneralとrandomです。ユーザー追加時に発行されたトークンはローカルAPI/MCP用です。
+
+## APIとMCP
+
+Slack風のフォームPOST APIとして `auth.test`、`users.list`、`conversations.list`、`conversations.history`、`chat.postMessage`、`reactions.add`、`reactions.remove`、`search.messages` を提供します。書き込み操作にはBearer tokenが必要で、投稿者を識別します。MCPはStreamable HTTPで、ユーザーごとに `/mcp?user_id=UALICE` のようなendpointを設定し、同じユーザーのBearer tokenをAuthorization headerに指定してください。そのMCP接続では `list_channels`、`post_message`、`add_reaction`、`remove_reaction`、`search_messages` を使えます。投稿者はendpointのユーザーに固定され、各toolで `user_id` を渡す必要はありません。Web UIにはSSE `/events` で更新を配信します。

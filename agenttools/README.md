@@ -13,3 +13,5 @@ AIエージェントやMCPを利用するためのツール群をまとめたデ
 | [`myherdr/`](./myherdr/) | `my-` 付きのHerdr workspace、tab、paneを操作するCLIラッパー。 |
 | [`myntfy/`](./myntfy/) | 保存済みtopicでntfy通知を送受信するCLI。 |
 | [`myconfluence/`](./myconfluence/) | Confluence風のローカルページ環境。Web UI、HTTP API、MCPを提供。 |
+| [`myjira/`](./myjira/) | Jira風のローカル課題管理環境。Web UI、Jira Cloud風REST API、MCPを提供。 |
+| [`myslack/`](./myslack/) | Slack風のローカル会話環境。Web UI、Slack風API、MCPを提供。 |
