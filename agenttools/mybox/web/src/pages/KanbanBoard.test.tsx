@@ -62,12 +62,25 @@ describe('KanbanBoard', () => {
   })
 
   it('switches between task titles and directory names and persists the choice', async () => {
-    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Readable title', status: 'todo' }])
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Frontmatter title', status: 'todo', body: '# Markdown heading\n\nTask body' }])
     renderBoard()
-    expect(await screen.findByText('Readable title')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle task display mode' }))
+    expect(await screen.findByText('Markdown heading')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Directory name' }))
     expect(await screen.findByText('folder-name')).toBeInTheDocument()
     expect(localStorage.getItem('mybox.board.displayMode')).toBe('directory')
+  })
+
+  it('shows which task card display name is selected', async () => {
+    renderBoard()
+    await screen.findByText('Todo item')
+    expect(screen.getByRole('button', { name: 'Markdown heading' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Directory name' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('falls back to the task title when task.md has no first-level heading', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Fallback title', status: 'todo', body: '## A second-level heading' }])
+    renderBoard()
+    expect(await screen.findByText('Fallback title')).toBeInTheDocument()
   })
 
   it('shows a Jira link that opens in another tab', async () => {
@@ -77,6 +90,29 @@ describe('KanbanBoard', () => {
     expect(link).toHaveAttribute('href', 'https://jira.example/browse/ABC-1')
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('shows a Slack link that opens in another tab', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 'folder-name', title: 'Readable title', status: 'todo', slack_url: 'https://slack.example/archives/C1/p1' }])
+    renderBoard()
+    const link = await screen.findByRole('link', { name: 'Open Slack thread' })
+    expect(link).toHaveAttribute('href', 'https://slack.example/archives/C1/p1')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  })
+
+  it('does not render external link buttons for unsafe URL schemes', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{
+      id: 'unsafe-links',
+      title: 'Unsafe links',
+      status: 'todo',
+      jira_url: 'javascript:alert(1)',
+      slack_url: 'data:text/html,<script>alert(1)</script>',
+    }])
+    renderBoard()
+    await screen.findByText('Unsafe links')
+    expect(screen.queryByRole('link', { name: 'Open Jira issue' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Open Slack thread' })).not.toBeInTheDocument()
   })
 
   it('starts a task chat from the card', async () => {
@@ -228,12 +264,15 @@ describe('KanbanBoard', () => {
           status: 'working',
           workspace_id: 'w1',
           pane_id: 'w1:p1',
+          cwd: '/workspace/project/task-dir',
         },
       ],
     })
 
     const card = (await screen.findByText('Linked agent task')).closest('.board-card') as HTMLElement
     expect(within(card).getByTestId('task-agent-status')).toHaveTextContent('working')
+    expect(within(card).getByTestId('task-working-directory')).toHaveTextContent('task-dir')
+    expect(within(card).getByTestId('task-working-directory')).toHaveAttribute('title', '/workspace/project/task-dir')
   })
 
   it('does not show an agent status when no agent is linked to the task', async () => {

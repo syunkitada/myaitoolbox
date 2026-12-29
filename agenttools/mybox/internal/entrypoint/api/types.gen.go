@@ -649,6 +649,7 @@ type Task struct {
 	PendingReason *string    `json:"pending_reason,omitempty"`
 	PendingUntil  *string    `json:"pending_until,omitempty"`
 	Project       *string    `json:"project,omitempty"`
+	SlackUrl      *string    `json:"slack_url,omitempty"`
 	Status        TaskStatus `json:"status"`
 	Tags          *[]string  `json:"tags,omitempty"`
 

@@ -26,6 +26,7 @@ func NewTaskRepository(root string) *TaskRepository {
 type taskFields struct {
 	Title         string   `yaml:"title"`
 	JiraURL       string   `yaml:"jira_url"`
+	SlackURL      string   `yaml:"slack_url"`
 	Status        string   `yaml:"status"`
 	Due           string   `yaml:"due"`
 	PendingUntil  string   `yaml:"pending_until"`
@@ -88,6 +89,7 @@ func (r *TaskRepository) readTaskFile(path string, id string, archived bool) (*d
 		ID:            id,
 		Title:         firstNonEmpty(f.Title, id),
 		JiraURL:       f.JiraURL,
+		SlackURL:      f.SlackURL,
 		Status:        domain.TaskStatus(f.Status),
 		Due:           f.Due,
 		PendingUntil:  f.PendingUntil,

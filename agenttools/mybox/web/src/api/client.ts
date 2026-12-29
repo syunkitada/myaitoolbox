@@ -24,6 +24,7 @@ export interface Task {
   id: string
   title: string
   jira_url?: string | null
+  slack_url?: string | null
   status: TaskStatus
   due?: string | null
   pending_until?: string | null

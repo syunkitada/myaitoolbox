@@ -34,7 +34,7 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	repo := NewTaskRepository(root)
 	ctx := context.Background()
 
-	content := "---\nid: 20260801_0900_fix-login\ntitle: Fix login\njira_url: https://jira.example/browse/ABC-1\nstatus: todo\npriority: medium\ntags: []\n---\n\nbody"
+	content := "---\nid: 20260801_0900_fix-login\ntitle: Fix login\njira_url: https://jira.example/browse/ABC-1\nslack_url: https://slack.example/archives/C1/p1\nstatus: todo\npriority: medium\ntags: []\n---\n\nbody"
 	err := repo.Create(ctx, "20260801_0900_fix-login", content)
 	require.NoError(t, err)
 
@@ -44,6 +44,7 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	assert.Equal(t, "20260801_0900_fix-login", list[0].ID)
 	assert.Equal(t, "Fix login", list[0].Title)
 	assert.Equal(t, "https://jira.example/browse/ABC-1", list[0].JiraURL)
+	assert.Equal(t, "https://slack.example/archives/C1/p1", list[0].SlackURL)
 	assert.Equal(t, domain.TaskStatusTodo, list[0].Status)
 
 	task, err := repo.Find(ctx, "20260801_0900_fix-login")
@@ -62,6 +63,7 @@ func TestTaskRepositoryLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), "title: Fix login")
 	assert.Contains(t, string(data), "jira_url: https://jira.example/browse/ABC-1")
+	assert.Contains(t, string(data), "slack_url: https://slack.example/archives/C1/p1")
 
 	err = repo.Archive(ctx, "20260801_0900_fix-login")
 	require.NoError(t, err)

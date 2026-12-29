@@ -20,6 +20,7 @@ type Task struct {
 	ID            string
 	Title         string
 	JiraURL       string
+	SlackURL      string
 	Status        TaskStatus
 	Due           string
 	PendingUntil  string

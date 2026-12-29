@@ -1877,6 +1877,8 @@ components:
           description: Task title from task.md frontmatter, falling back to the task directory basename.
         jira_url:
           type: string
+        slack_url:
+          type: string
         status:
           $ref: "#/components/schemas/TaskStatus"
         due:

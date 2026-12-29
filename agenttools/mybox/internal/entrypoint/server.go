@@ -1490,6 +1490,7 @@ func toAPITask(t domain.Task) api.Task {
 		Id:            t.ID,
 		Title:         t.Title,
 		JiraUrl:       strPtr(t.JiraURL),
+		SlackUrl:      strPtr(t.SlackURL),
 		Status:        api.TaskStatus(t.Status),
 		Due:           strPtr(t.Due),
 		PendingUntil:  strPtr(t.PendingUntil),

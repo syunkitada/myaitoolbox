@@ -10,11 +10,11 @@ import {
   useSensors,
 } from '@dnd-kit/core'
 import { ApiError, HerdrOverview, Task, TaskStatus, api } from '../api/client'
-import { appUrl, encodePath, getProject, projectUrl, projectUrlFor } from '../utils/routes'
+import { appUrl, dirName, encodePath, getProject, projectUrl, projectUrlFor } from '../utils/routes'
 import { Button } from '../components/ui/button'
 import { NewTaskDialog } from '../components/NewTaskDialog'
 import { useDialogs } from '../components/AppDialogs'
-import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2, Ticket, MessageSquareText, FileText } from 'lucide-react'
+import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2, Ticket, MessageSquareText, FileText, FolderOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DueBadge, PendingBadge, ProjectBadge, TagBadge } from '../components/badges'
 import { StatusBadge } from '../components/herdr-status'
@@ -81,6 +81,21 @@ function dueClass(due: string): string {
   return 'far'
 }
 
+function taskMarkdownTitle(task: Task): string {
+  const heading = task.body?.match(/^\s*#(?!#)\s+(.+?)\s*#*\s*$/m)?.[1]?.trim()
+  return heading || task.title
+}
+
+function safeExternalUrl(value?: string | null): string | null {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 interface TaskCardProps {
   task: Task
   displayMode: 'directory' | 'title'
@@ -110,6 +125,8 @@ function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelet
     ? herdrOverview.agents.find((candidate) => candidate.name === taskAgentName(`_tasks/${task.id}/task.md`))
     : undefined
   const taskProgress = extractMarkdownTaskProgress(task.body ?? '')
+  const jiraUrl = safeExternalUrl(task.jira_url)
+  const slackUrl = safeExternalUrl(task.slack_url)
   const style = transform
     ? {
         transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
@@ -149,13 +166,19 @@ function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelet
             className="h-auto w-full min-w-0 max-w-full justify-start p-0 text-left whitespace-normal break-words"
             onClick={() => onOpen(task)}
           >
-            {displayMode === 'directory' ? task.id : task.title}
+            {displayMode === 'directory' ? task.id : taskMarkdownTitle(task)}
           </Button>
         </div>
-        {task.jira_url && (
-          <a href={task.jira_url} target="_blank" rel="noopener noreferrer" aria-label="Open Jira issue" title={task.jira_url}
+        {jiraUrl && (
+          <a href={jiraUrl} target="_blank" rel="noopener noreferrer" aria-label="Open Jira issue" title={jiraUrl}
             className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
             <Ticket className="h-4 w-4" />
+          </a>
+        )}
+        {slackUrl && (
+          <a href={slackUrl} target="_blank" rel="noopener noreferrer" aria-label="Open Slack thread" title={slackUrl}
+            className="shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
+            <MessageSquareText className="h-4 w-4" />
           </a>
         )}
         {!readonly && (
@@ -236,6 +259,12 @@ function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelet
           <TagBadge key={t}>{t}</TagBadge>
         ))}
       </div>
+      {agent?.cwd && (
+        <div className="mt-1.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={agent.cwd} data-testid="task-working-directory">
+          <FolderOpen className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{dirName(agent.cwd)}</span>
+        </div>
+      )}
       {hasPendingMetadata && (
         <div className="board-card-pending mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
           {task.pending_until && <PendingBadge>{task.pending_until}</PendingBadge>}
@@ -573,6 +602,11 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     setNewTaskOpen(true)
   }
 
+  const setBoardDisplayMode = (mode: 'directory' | 'title') => {
+    setDisplayMode(mode)
+    try { localStorage.setItem('mybox.board.displayMode', mode) } catch { /* storage may be unavailable */ }
+  }
+
   const handleStartChat = useCallback(async (task: Task) => {
     const targetProject = task.project || currentProject
     if (!targetProject || !onOpenCodexSession) return
@@ -698,12 +732,14 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
             </p>
           )}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" aria-label="Toggle task display mode" onClick={() => setDisplayMode((mode) => {
-            const next = mode === 'title' ? 'directory' : 'title'
-            try { localStorage.setItem('mybox.board.displayMode', next) } catch { /* storage may be unavailable */ }
-            return next
-          })}>{displayMode === 'title' ? 'Title' : 'Directory'}</Button>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2" role="group" aria-label="Task card display name">
+            <span className="text-sm text-muted-foreground">Display:</span>
+            <div className="flex items-center rounded-md border p-0.5">
+              <Button variant={displayMode === 'title' ? 'secondary' : 'ghost'} size="sm" aria-pressed={displayMode === 'title'} onClick={() => setBoardDisplayMode('title')}>Markdown heading</Button>
+              <Button variant={displayMode === 'directory' ? 'secondary' : 'ghost'} size="sm" aria-pressed={displayMode === 'directory'} onClick={() => setBoardDisplayMode('directory')}>Directory name</Button>
+            </div>
+          </div>
           {!isGlobal && (
             <Button variant="outline" size="sm" className="cursor-pointer" onClick={handleNewTask}>
               <ListPlus />
