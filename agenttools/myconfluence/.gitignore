@@ -1,2 +1,4 @@
 /myconfluence
 /*.db
+/web/node_modules/
+/web/dist/
