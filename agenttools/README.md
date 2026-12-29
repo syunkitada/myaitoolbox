@@ -12,7 +12,6 @@ AIエージェントやMCPを利用するためのツール群をまとめたデ
 | [`mygit/`](./mygit/) | Git repositoryをmanifestとlockfileで管理する仕様・ツール。詳細は `mygit/docs/README.md` を参照。 |
 | [`myherdr/`](./myherdr/) | `my-` 付きのHerdr workspace、tab、paneを操作するCLIラッパー。 |
 | [`myntfy/`](./myntfy/) | 保存済みtopicでntfy通知を送受信するCLI。 |
+| [`myslack/`](./myslack/) | Slack風のローカル会話環境。Web UI、Slack風API、MCPを提供。 |
 | [`myconfluence/`](./myconfluence/) | Confluence風のローカルページ環境。Web UI、HTTP API、MCPを提供。 |
 | [`myjira/`](./myjira/) | Jira風のローカル課題管理環境。Web UI、Jira Cloud風REST API、MCPを提供。 |
-| [`myslack/`](./myslack/) | Slack風のローカル会話環境。Web UI、Slack風API、MCPを提供。 |
-| [`myslack/`](./myslack/) | Slack風のローカル会話環境。Web UI、Slack風API、MCPを提供。 |
