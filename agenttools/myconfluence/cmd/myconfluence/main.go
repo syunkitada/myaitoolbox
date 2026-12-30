@@ -27,8 +27,9 @@ type Page struct {
 }
 
 func main() {
-	addr := flag.String("addr", ":8789", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8789", "listen address")
 	path := flag.String("db", "myconfluence.db", "SQLite database")
+	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
 	flag.Parse()
 	db, e := sql.Open("sqlite", *path)
 	if e != nil {
@@ -45,7 +46,7 @@ func main() {
 	mux.HandleFunc("/api/pages/", a.page)
 	mux.HandleFunc("/api/search", a.search)
 	mux.Handle("/mcp", mcpHandler(a))
-	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
+	mux.Handle("/", http.FileServer(http.Dir(*webDir)))
 	log.Printf("myconfluence listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }

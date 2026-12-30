@@ -14,11 +14,13 @@
 ## 起動
 
 ```bash
-cd web && npm install && npm run build
-cd .. && go run ./cmd/myjira -addr :8788 -db myjira.db
+WEB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/myjira/web/dist"
+npm --prefix web install
+npm --prefix web run build -- --outDir "$WEB_DIR" --emptyOutDir
+go run ./cmd/myjira -addr 127.0.0.1:8788 -db myjira.db -web-dir "$WEB_DIR"
 ```
 
-`http://localhost:8788` を開きます。初期プロジェクトは `DEMO` です。`-addr` と `-db` で待受先とSQLiteファイルを指定できます。
+既定では `127.0.0.1:8788` のみで待ち受けます。ブラウザで `http://localhost:8788` を開きます。初期プロジェクトは `DEMO` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
 
 ## APIとMCP
 

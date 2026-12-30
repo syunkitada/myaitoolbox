@@ -51,6 +51,7 @@ type reaction struct {
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8787", "listen address")
 	dbPath := flag.String("db", "myslack.db", "SQLite database path")
+	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
 	flag.Parse()
 	db, e := sql.Open("sqlite", *dbPath)
 	if e != nil {
@@ -73,7 +74,7 @@ func main() {
 	mux.HandleFunc("/events", a.events)
 	mux.HandleFunc("/api/users.create", a.userCreate)
 	mux.HandleFunc("/api/conversations.create", a.channelCreate)
-	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
+	mux.Handle("/", http.FileServer(http.Dir(*webDir)))
 	srv := &http.Server{Addr: *addr, Handler: cors(mux), ReadHeaderTimeout: 5 * time.Second}
 	mux.HandleFunc("/mcp", a.mcpRoute)
 	log.Printf("myslack listening on %s", *addr)

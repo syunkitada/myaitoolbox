@@ -14,11 +14,13 @@ AI開発の連携実験向けConfluence風ローカルアプリです。Go単一
 ## 起動
 
 ```bash
-cd web && npm install && npm run build
-cd .. && go run ./cmd/myconfluence -addr :8789 -db myconfluence.db
+WEB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/myconfluence/web/dist"
+npm --prefix web install
+npm --prefix web run build -- --outDir "$WEB_DIR" --emptyOutDir
+go run ./cmd/myconfluence -addr 127.0.0.1:8789 -db myconfluence.db -web-dir "$WEB_DIR"
 ```
 
-`http://localhost:8789` を開きます。初期スペースは `DEMO` です。DBと待受先は `-db` / `-addr` で変更できます。
+既定では `127.0.0.1:8789` のみで待ち受けます。ブラウザで `http://localhost:8789` を開きます。初期スペースは `DEMO` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
 
 ## APIとMCP
 

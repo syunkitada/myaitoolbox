@@ -24,8 +24,9 @@ type issue struct {
 }
 
 func main() {
-	addr := flag.String("addr", ":8788", "listen address")
+	addr := flag.String("addr", "127.0.0.1:8788", "listen address")
 	path := flag.String("db", "myjira.db", "SQLite database path")
+	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
 	flag.Parse()
 	db, err := sql.Open("sqlite", *path)
 	if err != nil {
@@ -45,7 +46,7 @@ func main() {
 	mux.HandleFunc("/rest/api/3/issuetype", a.metadata("issuetype"))
 	mux.HandleFunc("/rest/api/3/priority", a.metadata("priority"))
 	mux.HandleFunc("/rest/api/3/issueLink", a.issueLink)
-	mux.Handle("/", http.FileServer(http.Dir("web/dist")))
+	mux.Handle("/", http.FileServer(http.Dir(*webDir)))
 	mux.Handle("/mcp", mcpHandler(a))
 	log.Printf("myjira listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))

@@ -14,11 +14,13 @@
 ## 起動
 
 ```bash
-cd web && npm install && npm run build
-cd .. && go run ./cmd/myslack -addr :8787 -db myslack.db
+WEB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/myslack/web/dist"
+npm --prefix web install
+npm --prefix web run build -- --outDir "$WEB_DIR" --emptyOutDir
+go run ./cmd/myslack -addr 127.0.0.1:8787 -db myslack.db -web-dir "$WEB_DIR"
 ```
 
-既定では `127.0.0.1:8787` のみで待ち受けます。ブラウザで `http://localhost:8787` を開きます。初期ユーザーはAlice (`xoxb-alice-local`) とBob (`xoxb-bob-local`)、チャンネルはgeneralとrandomです。ユーザー追加時に発行されたトークンはローカルAPI/MCP用です。
+既定では `127.0.0.1:8787` のみで待ち受けます。ブラウザで `http://localhost:8787` を開きます。初期ユーザーはAlice (`xoxb-alice-local`) とBob (`xoxb-bob-local`)、チャンネルはgeneralとrandomです。ユーザー追加時に発行されたトークンはローカルAPI/MCP用です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
 
 ## APIとMCP
 
