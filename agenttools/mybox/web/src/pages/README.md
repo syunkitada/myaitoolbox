@@ -12,7 +12,7 @@
 | [`Dashboard.tsx`](./Dashboard.tsx) | プロジェクトダッシュボード。 |
 | [`GitPage.tsx`](./GitPage.tsx) / [`GitPage.test.tsx`](./GitPage.test.tsx) | Git状態、remote同期判定、fetch、差分、ログ、ブランチ操作と、worktreeの一覧・作成・削除を提供する。HTTPS pushの認証入力と再試行、選択した変更ファイルのdiffを確認しながらの編集・保存、コミットメッセージ入力中の `Ctrl+Enter` 確定とそのテストを含む。 |
 | [`HerdrPage.tsx`](./HerdrPage.tsx) / [`HerdrPage.test.tsx`](./HerdrPage.test.tsx) | HerdrワークスペースのTabs/Panes操作画面。表示中のpaneの端末出力を自動更新し、Enter送信後も入力欄のフォーカスを維持する。Agent一覧・操作はプロジェクト共通の右サイドバーへ移設している。Herdrのタブ・ペイン操作とテストを担当する。 |
-| [`KanbanBoard.tsx`](./KanbanBoard.tsx) / [`KanbanBoard.test.tsx`](./KanbanBoard.test.tsx) | タスクのGTDボード。カードの表示名をtaskディレクトリ名・task.md本文の最初の`#`見出し（なければタイトル）で切り替え、設定をブラウザに保存する。タスクに紐づくエージェントの作業ディレクトリをカードに表示する。カードからtask.mdをMarkdownモーダルで開き、metadata.jsonに紐づくCodexチャットを開く。セッションがない場合はChatボタン操作で作成して紐づける。`jira_url` と `slack_url` があるカードは各サービスを別タブで開くリンクを表示する。 |
+| [`KanbanBoard.tsx`](./KanbanBoard.tsx) / [`KanbanBoard.test.tsx`](./KanbanBoard.test.tsx) | タスクのGTDボード。カードの表示名をtaskディレクトリ名・task.md本文の最初の`#`見出し（なければタイトル）で切り替え、設定をブラウザに保存する。タスクに紐づくエージェントの作業ディレクトリとCodexチャット状態をカードに表示し、チャット状態は5秒ごとに更新する。全プロジェクト横断表示でも所属プロジェクトの状態を使う。カードからtask.mdをMarkdownモーダルで開き、metadata.jsonに紐づくCodexチャットを開く。セッションがない場合はChatボタン操作で作成して紐づける。`jira_url` と `slack_url` があるカードは各サービスを別タブで開くリンクを表示する。 |
 | [`ProjectsPage.tsx`](./ProjectsPage.tsx) | プロジェクト一覧・登録・削除。 |
 | [`StatsPage.tsx`](./StatsPage.tsx) / [`StatsPage.test.tsx`](./StatsPage.test.tsx) | ホスト統計画面（System / Process / Codex usageタブ）とCodex利用量表示のテスト。 |
 | [`StatsCodexTab.tsx`](./StatsCodexTab.tsx) | Codex usageタブ。クォータウィンドウ、クレジット、Activity insights（Lifetime tokens・Peak tokens・Longest turn・Current / Longest streak）、日次トークン利用量の棒グラフを表示する。 |

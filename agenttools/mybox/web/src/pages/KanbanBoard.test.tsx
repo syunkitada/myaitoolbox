@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, within, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, within, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { KanbanBoard } from './KanbanBoard'
 import { DialogsProvider } from '../components/AppDialogs'
@@ -12,6 +12,8 @@ vi.mock('../api/client', () => ({
     getHerdrOverview: vi.fn(),
     startTaskAgent: vi.fn(),
     getFileContent: vi.fn(),
+    listCodexThreads: vi.fn(),
+    getCodexThreadHistory: vi.fn(),
     createCodexThread: vi.fn(),
     createFile: vi.fn(),
     saveFileContent: vi.fn(),
@@ -54,6 +56,8 @@ describe('KanbanBoard', () => {
       tabs: [],
       panes: [],
     })
+    vi.mocked(api.getFileContent).mockRejectedValue(new ApiError(404, 'not found'))
+    vi.mocked(api.listCodexThreads).mockResolvedValue({ threads: [], truncated: false })
   })
 
   afterEach(() => {
@@ -122,6 +126,128 @@ describe('KanbanBoard', () => {
     await screen.findByText('Todo item')
     fireEvent.click(screen.getAllByRole('button', { name: /Chat/ })[0])
     await waitFor(() => expect(onOpenCodexSession).toHaveBeenCalledWith('test', 'thread-1'))
+  })
+
+  it('shows the status of a task-linked Codex chat on its card', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'inProgress', model: 'test' }],
+      truncated: false,
+    })
+
+    renderBoard()
+
+    expect(await screen.findByRole('img', { name: 'セッション状態: 作業中' })).toBeInTheDocument()
+    expect(api.listCodexThreads).toHaveBeenCalledWith('test')
+  })
+
+  it('does not show a chat status when the task has no linked Codex chat', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+
+    renderBoard()
+
+    await screen.findByText('Todo item')
+    expect(screen.queryByRole('img', { name: /^セッション状態:/ })).not.toBeInTheDocument()
+    expect(api.listCodexThreads).not.toHaveBeenCalled()
+  })
+
+  it('shows linked chat statuses for the matching project on the cross-project board', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([
+      { id: 't1', title: 'Project one task', status: 'todo', project: 'project-one' },
+      { id: 't2', title: 'Project two task', status: 'todo', project: 'project-two' },
+    ])
+    vi.mocked(api.getFileContent).mockImplementation(async (path, project) => ({
+      path,
+      content: JSON.stringify({ agent_kind: 'codex', session_id: project === 'project-one' ? 'thread-one' : 'thread-two' }),
+    }))
+    vi.mocked(api.listCodexThreads).mockImplementation(async (project) => ({
+      threads: [{
+        thread_id: project === 'project-one' ? 'thread-one' : 'thread-two',
+        title: 'Task chat', preview: '', created_at: 1, updated_at: 1,
+        status: project === 'project-one' ? 'inProgress' : 'waitingOnUserInput', model: 'test',
+      }],
+      truncated: false,
+    }))
+
+    renderBoard(null, '/')
+
+    expect(await screen.findByRole('img', { name: 'セッション状態: 作業中' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'セッション状態: 入力待ち' })).toBeInTheDocument()
+    expect(api.listCodexThreads).toHaveBeenCalledWith('project-one')
+    expect(api.listCodexThreads).toHaveBeenCalledWith('project-two')
+  })
+
+  it('refreshes linked chat statuses while the board is open', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads)
+      .mockResolvedValueOnce({
+        threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'inProgress', model: 'test' }],
+        truncated: false,
+      })
+      .mockResolvedValue({
+        threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test' }],
+        truncated: false,
+      })
+
+    renderBoard()
+
+    expect(await screen.findByRole('img', { name: 'セッション状態: 作業中' })).toBeInTheDocument()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(await screen.findByRole('img', { name: 'セッション状態: 待機中' })).toBeInTheDocument()
+  })
+
+  it('retries task metadata after a transient read failure', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent)
+      .mockRejectedValueOnce(new Error('temporary file read failure'))
+      .mockResolvedValue({
+        path: '_tasks/t1/metadata.json',
+        content: '{"agent_kind":"codex","session_id":"thread-1"}',
+      })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'inProgress', model: 'test' }],
+      truncated: false,
+    })
+
+    renderBoard()
+
+    await screen.findByText('Todo item')
+    expect(api.getFileContent).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(await screen.findByRole('img', { name: 'セッション状態: 作業中' })).toBeInTheDocument()
+    expect(api.getFileContent).toHaveBeenCalledTimes(2)
+  })
+
+  it('looks up a linked chat directly when the project thread list is truncated', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"older-thread"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({ threads: [], truncated: true })
+    vi.mocked(api.getCodexThreadHistory).mockResolvedValue({
+      thread: { thread_id: 'older-thread', title: 'Older task chat', preview: '', created_at: 1, updated_at: 1, status: 'completed', model: 'test' },
+      turns: [],
+    })
+
+    renderBoard()
+
+    expect(await screen.findByRole('img', { name: 'セッション状態: 完了' })).toBeInTheDocument()
+    expect(api.getCodexThreadHistory).toHaveBeenCalledWith('older-thread', { limit: 1 }, 'test')
   })
 
   it('creates and links a Codex conversation when task metadata has no session', async () => {

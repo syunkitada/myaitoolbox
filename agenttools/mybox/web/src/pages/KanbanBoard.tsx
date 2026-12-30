@@ -14,6 +14,7 @@ import { appUrl, dirName, encodePath, getProject, projectUrl, projectUrlFor } fr
 import { Button } from '../components/ui/button'
 import { NewTaskDialog } from '../components/NewTaskDialog'
 import { useDialogs } from '../components/AppDialogs'
+import { CodexThreadStatus } from '../components/CodexChat'
 import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2, Ticket, MessageSquareText, FileText, FolderOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { DueBadge, PendingBadge, ProjectBadge, TagBadge } from '../components/badges'
@@ -96,8 +97,15 @@ function safeExternalUrl(value?: string | null): string | null {
   }
 }
 
+function isRetryableTaskMetadataError(error: unknown): boolean {
+  if (error instanceof SyntaxError) return false
+  if (!(error instanceof ApiError)) return true
+  return error.status >= 500 || error.status === 408 || error.status === 429 || error.status < 400
+}
+
 interface TaskCardProps {
   task: Task
+  chatStatus?: string
   displayMode: 'directory' | 'title'
   herdrOverview?: HerdrOverview | null
   onOpen: (task: Task) => void
@@ -109,7 +117,7 @@ interface TaskCardProps {
   readonly?: boolean
 }
 
-function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelete, onStartChat, onPreview, showProject, readonly }: TaskCardProps) {
+function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArchive, onDelete, onStartChat, onPreview, showProject, readonly }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
     data: { task },
@@ -254,6 +262,7 @@ function TaskCard({ task, displayMode, herdrOverview, onOpen, onArchive, onDelet
             <StatusBadge status={agent.status} />
           </span>
         )}
+        {chatStatus && <CodexThreadStatus status={chatStatus} />}
         {task.due && <DueBadge due={task.due} dueClass={dueClass(task.due)} />}
         {(task.tags ?? []).slice(0, 3).map((t) => (
           <TagBadge key={t}>{t}</TagBadge>
@@ -280,6 +289,7 @@ interface ColumnProps {
   status: TaskStatus
   label: string
   tasks: Task[]
+  chatStatuses: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
@@ -296,6 +306,7 @@ function Column({
   status,
   label,
   tasks,
+  chatStatuses,
   herdrOverview,
   herdrOverviews,
   onOpen,
@@ -327,6 +338,7 @@ function Column({
           <TaskCard
             key={`${t.project ?? ''}/${t.id}`}
             task={t}
+            chatStatus={chatStatuses[t.project ? `${t.project}/${t.id}` : t.id]}
             displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[t.project ?? ''] : herdrOverview}
             onOpen={onOpen}
@@ -352,6 +364,7 @@ interface WaitingSectionProps {
   displayMode: 'directory' | 'title'
   status: TaskStatus
   tasks: Task[]
+  chatStatuses: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
@@ -367,6 +380,7 @@ function WaitingSection({
   displayMode,
   status,
   tasks,
+  chatStatuses,
   herdrOverview,
   herdrOverviews,
   onOpen,
@@ -398,6 +412,7 @@ function WaitingSection({
           <TaskCard
             key={`${task.project ?? ''}/${task.id}`}
             task={task}
+            chatStatus={chatStatuses[task.project ? `${task.project}/${task.id}` : task.id]}
             displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[task.project ?? ''] : herdrOverview}
             onOpen={onOpen}
@@ -422,6 +437,7 @@ function WaitingSection({
 interface WaitingColumnProps {
   displayMode: 'directory' | 'title'
   tasksByStatus: Readonly<Record<TaskStatus, Task[]>>
+  chatStatuses: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
@@ -436,6 +452,7 @@ interface WaitingColumnProps {
 function WaitingColumn({
   displayMode,
   tasksByStatus,
+  chatStatuses,
   herdrOverview,
   herdrOverviews,
   onOpen,
@@ -464,6 +481,7 @@ function WaitingColumn({
             key={status}
             status={status}
             tasks={tasksByStatus[status]}
+            chatStatuses={chatStatuses}
             displayMode={displayMode}
             herdrOverview={herdrOverview}
             herdrOverviews={herdrOverviews}
@@ -496,8 +514,11 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   const [taskMarkdown, setTaskMarkdown] = useState<{ task: Task; content: string } | null>(null)
   const [taskMarkdownLoading, setTaskMarkdownLoading] = useState(false)
   const [taskChatThreads, setTaskChatThreads] = useState<Record<string, string>>({})
+  const [taskChatSessionIds, setTaskChatSessionIds] = useState<Record<string, string>>({})
+  const [taskChatStatuses, setTaskChatStatuses] = useState<Record<string, string>>({})
   const taskChatThreadsRef = useRef<Record<string, string>>({})
   const taskChatRequestsRef = useRef<Map<string, Promise<string>>>(new Map())
+  const taskMetadataRequestsRef = useRef<Map<string, Promise<Record<string, unknown>>>>(new Map())
   const navigate = useNavigate()
   const { confirm } = useDialogs()
   const currentProject = getProject()
@@ -515,6 +536,33 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   )
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
+
+  const readTaskMetadata = useCallback((task: Task, project: string) => {
+    const taskKey = `${project}/${task.id}`
+    const cachedRequest = taskMetadataRequestsRef.current.get(taskKey)
+    if (cachedRequest) return cachedRequest
+
+    const request = (async () => {
+      try {
+        const { content } = await api.getFileContent(`_tasks/${encodePath(task.id)}/metadata.json`, project)
+        const parsed: unknown = JSON.parse(content)
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return {}
+        throw error
+      }
+    })()
+    taskMetadataRequestsRef.current.set(taskKey, request)
+    void request.then(
+      () => {
+        if (taskMetadataRequestsRef.current.get(taskKey) === request) taskMetadataRequestsRef.current.delete(taskKey)
+      },
+      () => {
+        if (taskMetadataRequestsRef.current.get(taskKey) === request) taskMetadataRequestsRef.current.delete(taskKey)
+      },
+    )
+    return request
+  }, [])
 
   const load = useCallback(() => {
     void api
@@ -569,6 +617,141 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     }
   }, [globalProjects, isGlobal])
 
+  useEffect(() => {
+    let cancelled = false
+    let metadataRetrying = false
+    let metadataRetryInterval: number | undefined
+    let pendingMetadata: Array<{ task: Task; project: string; taskKey: string }> = []
+    const retryFailedMetadata = async () => {
+      if (cancelled || document.hidden || metadataRetrying || pendingMetadata.length === 0) return
+      metadataRetrying = true
+      try {
+        const results = await Promise.all(pendingMetadata.map(async (entry) => {
+          try {
+            const metadata = await readTaskMetadata(entry.task, entry.project)
+            const sessionId = codexSessionIdFromTaskMetadata(JSON.stringify(metadata))
+            return { entry, sessionId, retry: false }
+          } catch (error) {
+            return { entry, sessionId: undefined, retry: isRetryableTaskMetadataError(error) }
+          }
+        }))
+        if (cancelled) return
+        pendingMetadata = results.filter((result) => result.retry).map((result) => result.entry)
+        const foundSessions = results.flatMap(({ entry, sessionId }) => sessionId ? [[entry.taskKey, sessionId] as const] : [])
+        if (foundSessions.length > 0) {
+          setTaskChatSessionIds((current) => ({ ...current, ...Object.fromEntries(foundSessions) }))
+        }
+        if (pendingMetadata.length === 0) {
+          if (metadataRetryInterval !== undefined) window.clearInterval(metadataRetryInterval)
+          metadataRetryInterval = undefined
+          document.removeEventListener('visibilitychange', onVisible)
+        }
+      } finally {
+        metadataRetrying = false
+      }
+    }
+    const onVisible = () => {
+      if (!document.hidden) void retryFailedMetadata()
+    }
+    const resolveTaskChatSessions = async () => {
+      setTaskChatSessionIds({})
+      setTaskChatStatuses({})
+      const entries = await Promise.all(tasks.filter((task) => !task.archived).map(async (task) => {
+        const project = task.project || currentProject
+        if (!project) return null
+        const taskKey = `${project}/${task.id}`
+        try {
+          const metadata = await readTaskMetadata(task, project)
+          const sessionId = codexSessionIdFromTaskMetadata(JSON.stringify(metadata))
+          return sessionId ? [taskKey, sessionId] as const : null
+        } catch (error) {
+          if (isRetryableTaskMetadataError(error)) pendingMetadata.push({ task, project, taskKey })
+          return null
+        }
+      }))
+      if (cancelled) return
+      setTaskChatSessionIds(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null)))
+      if (pendingMetadata.length > 0) {
+        metadataRetryInterval = window.setInterval(() => void retryFailedMetadata(), 5000)
+        document.addEventListener('visibilitychange', onVisible)
+      }
+    }
+
+    void resolveTaskChatSessions()
+    return () => {
+      cancelled = true
+      if (metadataRetryInterval !== undefined) window.clearInterval(metadataRetryInterval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [currentProject, readTaskMetadata, tasks])
+
+  useEffect(() => {
+    let cancelled = false
+    let refreshing = false
+    const refreshStatuses = async () => {
+      if (refreshing || document.hidden) return
+      refreshing = true
+      const sessionsByProject = new Map<string, Array<readonly [string, string]>>()
+      for (const [taskKey, sessionId] of Object.entries(taskChatSessionIds)) {
+        const separatorIndex = taskKey.indexOf('/')
+        const project = taskKey.slice(0, separatorIndex)
+        const sessions = sessionsByProject.get(project) ?? []
+        sessions.push([taskKey, sessionId])
+        sessionsByProject.set(project, sessions)
+      }
+
+      try {
+        const projectStatuses = await Promise.all(Array.from(sessionsByProject, async ([project, sessions]) => {
+          try {
+            const result = await api.listCodexThreads(project)
+            const statusByThread = new Map(result.threads.map((thread) => [thread.thread_id, thread.status]))
+            const statuses = sessions.flatMap(([taskKey, sessionId]) => {
+              const status = statusByThread.get(sessionId)
+              return status ? [[taskKey, status] as const] : []
+            })
+            if (!result.truncated) return statuses
+
+            const listedTaskKeys = new Set(statuses.map(([taskKey]) => taskKey))
+            const missingSessions = sessions.filter(([taskKey]) => !listedTaskKeys.has(taskKey))
+            const fallbackStatuses = await Promise.all(missingSessions.map(async ([taskKey, sessionId]) => {
+              try {
+                const history = await api.getCodexThreadHistory(sessionId, { limit: 1 }, project)
+                return history.thread.status ? [taskKey, history.thread.status] as const : null
+              } catch {
+                return null
+              }
+            }))
+            return [...statuses, ...fallbackStatuses.filter((entry): entry is readonly [string, string] => entry !== null)]
+          } catch {
+            return []
+          }
+        }))
+        if (!cancelled) {
+          const statuses = Object.fromEntries(projectStatuses.flat())
+          for (const [taskKey, status] of Object.entries(statuses)) {
+            const taskId = taskKey.slice(taskKey.indexOf('/') + 1)
+            statuses[taskId] = status
+          }
+          setTaskChatStatuses(statuses)
+        }
+      } finally {
+        refreshing = false
+      }
+    }
+
+    void refreshStatuses()
+    const interval = window.setInterval(() => void refreshStatuses(), 5000)
+    const onVisible = () => {
+      if (!document.hidden) void refreshStatuses()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [taskChatSessionIds])
+
   const onDragEnd = useCallback(
     (event: DragEndEvent) => {
       if (isGlobal) return  // 横断モードはドラッグ無効
@@ -622,14 +805,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
       if (!request) {
         request = (async () => {
           const metadataPath = `_tasks/${encodePath(task.id)}/metadata.json`
-          let metadata: Record<string, unknown> = {}
-          try {
-            const { content } = await api.getFileContent(metadataPath, targetProject)
-            const parsed: unknown = JSON.parse(content)
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) metadata = parsed as Record<string, unknown>
-          } catch (error) {
-            if (!(error instanceof ApiError && error.status === 404)) throw error
-          }
+          const metadata = await readTaskMetadata(task, targetProject)
           let threadId = codexSessionIdFromTaskMetadata(JSON.stringify(metadata))
           if (threadId) return threadId
 
@@ -637,6 +813,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           threadId = thread.thread_id
           taskChatThreadsRef.current[taskKey] = threadId
           setTaskChatThreads((current) => ({ ...current, [taskKey]: threadId! }))
+          setTaskChatSessionIds((current) => ({ ...current, [taskKey]: threadId! }))
           try {
             await api.createFile(metadataPath, targetProject)
           } catch (error) {
@@ -660,7 +837,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     } finally {
       taskChatRequestsRef.current.delete(taskKey)
     }
-  }, [currentProject, onOpenCodexSession, taskChatThreads])
+  }, [currentProject, onOpenCodexSession, readTaskMetadata, taskChatThreads])
 
   const handlePreview = useCallback(async (task: Task) => {
     const project = task.project || currentProject
@@ -762,6 +939,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
               status={status}
               label={STATUS_LABELS[status]}
               tasks={tasksByStatus[status]}
+              chatStatuses={taskChatStatuses}
               herdrOverview={herdrOverview}
               herdrOverviews={globalHerdrOverviews}
               onOpen={handleOpen}
@@ -776,6 +954,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           <WaitingColumn
             displayMode={displayMode}
             tasksByStatus={tasksByStatus}
+            chatStatuses={taskChatStatuses}
             herdrOverview={herdrOverview}
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
@@ -791,6 +970,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
             status="done"
             label={STATUS_LABELS.done}
             tasks={tasksByStatus.done}
+            chatStatuses={taskChatStatuses}
             herdrOverview={herdrOverview}
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
