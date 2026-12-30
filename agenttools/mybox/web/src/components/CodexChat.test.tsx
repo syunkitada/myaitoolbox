@@ -15,6 +15,7 @@ vi.mock('../api/client', () => ({
     getCodexThreadHistory: vi.fn(),
     deleteCodexThread: vi.fn(),
     getCodexDiagnostics: vi.fn(),
+    listFiles: vi.fn(),
   },
 }))
 
@@ -114,6 +115,26 @@ describe('CodexChat', () => {
       next_cursor: null,
     })
     vi.mocked(api.getCodexDiagnostics).mockResolvedValue({ skills: [] } as never)
+    vi.mocked(api.listFiles).mockImplementation(async (options) => options?.path === 'web'
+      ? [
+          { path: 'web/src', name: 'src', kind: 'dir' },
+          { path: 'web/package.json', name: 'package.json', kind: 'file' },
+        ]
+      : options?.path === ''
+        ? [
+            { path: 'web', name: 'web', kind: 'dir' },
+            { path: 'task-dir', name: 'task-dir', kind: 'dir' },
+            { path: '.codex', name: '.codex', kind: 'dir' },
+            { path: 'README.md', name: 'README.md', kind: 'file' },
+          ]
+        : [
+          { path: 'web', name: 'web', kind: 'dir' },
+          { path: 'web/src', name: 'src', kind: 'dir' },
+          { path: 'web/src/components', name: 'components', kind: 'dir' },
+          { path: 'task-dir', name: 'task-dir', kind: 'dir' },
+          { path: '.codex', name: '.codex', kind: 'dir' },
+          { path: 'README.md', name: 'README.md', kind: 'file' },
+        ])
     vi.mocked(api.deleteCodexThread).mockResolvedValue({ ok: true })
     vi.mocked(api.deleteAllCodexThreads).mockResolvedValue({ ok: true, deleted_thread_ids: [] })
     vi.stubGlobal('WebSocket', MockWebSocket)
@@ -641,6 +662,33 @@ describe('CodexChat', () => {
       text: 'Run the web checks',
       cwd: '/workspace/demo/web',
     })))
+  })
+
+  it('shows one working-directory level at a time and follows an exact directory path', async () => {
+    renderCodexChat()
+    await selectThread()
+    await screen.findByText(/I will update the/)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Codexの作業ディレクトリを変更' }))
+
+    const input = await screen.findByTestId('app-dialog-input')
+    const suggestions = await screen.findByTestId('app-dialog-suggestions')
+    fireEvent.change(input, { target: { value: '/workspace/demo/' } })
+    await waitFor(() => expect(suggestions.querySelector('option[value="/workspace/demo/web"]')).toBeInTheDocument())
+    expect(api.listFiles).toHaveBeenCalledWith({ path: '', project: 'demo', showHidden: true })
+    expect(suggestions.querySelector('option[value="/workspace/demo/web/src"]')).not.toBeInTheDocument()
+    expect(suggestions.querySelector('option[value="/workspace/demo/.codex"]')).toBeInTheDocument()
+    expect(suggestions.querySelector('option[value="/workspace/demo/README.md"]')).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '/workspace/demo/web' } })
+    await waitFor(() => expect(api.listFiles).toHaveBeenCalledWith({ path: 'web', project: 'demo', showHidden: true }))
+    await waitFor(() => expect(suggestions.querySelector('option[value="/workspace/demo/web/src"]')).toBeInTheDocument())
+    expect(suggestions.querySelector('option[value="/workspace/demo/web"]')).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '/workspace/demo/web/src' } })
+    fireEvent.click(screen.getByTestId('app-dialog-ok'))
+
+    expect(await screen.findByText('作業ディレクトリ: src')).toHaveAttribute('title', '/workspace/demo/web/src')
   })
 
   it('sends a selected quick prompt from the Codex command palette', async () => {

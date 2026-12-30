@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -13,16 +14,17 @@ import { Input } from './ui/input'
 import { useEscapeKey } from '../hooks/use-escape-key'
 
 type DialogChoice = 'primary' | 'secondary' | 'cancel'
+type PromptSuggestions = (value: string) => Promise<string[]>
 
 type DialogState =
-  | { kind: 'prompt'; message: string; defaultValue: string }
+  | { kind: 'prompt'; message: string; defaultValue: string; getSuggestions?: PromptSuggestions }
   | { kind: 'confirm'; message: string }
   | { kind: 'alert'; message: string }
   | { kind: 'progress'; message: string }
   | { kind: 'confirm3'; message: string; primary: string; secondary: string; cancel: string }
 
 interface DialogsApi {
-  prompt: (message: string, defaultValue?: string) => Promise<string | null>
+  prompt: (message: string, defaultValue?: string, getSuggestions?: PromptSuggestions) => Promise<string | null>
   confirm: (message: string) => Promise<boolean>
   alert: (message: string) => Promise<void>
   showProgress: (message: string) => void
@@ -46,10 +48,10 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
     setDialog(null)
   }, [])
 
-  const prompt = useCallback((message: string, defaultValue = '') => {
+  const prompt = useCallback((message: string, defaultValue = '', getSuggestions?: PromptSuggestions) => {
     return new Promise<string | null>((resolve) => {
       resolverRef.current = (value) => resolve(value as string | null)
-      setDialog({ kind: 'prompt', message, defaultValue })
+      setDialog({ kind: 'prompt', message, defaultValue, getSuggestions })
     })
   }, [])
 
@@ -141,6 +143,7 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
                 <PromptField
                   key={dialog.message + dialog.defaultValue}
                   defaultValue={dialog.defaultValue}
+                  getSuggestions={dialog.getSuggestions}
                   onConfirm={(v) => close(v)}
                   onCancel={() => close(null)}
                 />
@@ -200,19 +203,43 @@ export function DialogsProvider({ children }: { children: ReactNode }) {
 
 function PromptField({
   defaultValue,
+  getSuggestions,
   onConfirm,
   onCancel,
 }: {
   defaultValue: string
+  getSuggestions?: PromptSuggestions
   onConfirm: (value: string) => void
   onCancel: () => void
 }) {
   const [value, setValue] = useState(defaultValue)
+  const [suggestions, setSuggestions] = useState<string[]>([])
+
+  useEffect(() => {
+    if (!getSuggestions) {
+      setSuggestions([])
+      return
+    }
+    setSuggestions([])
+    let cancelled = false
+    const timeout = window.setTimeout(() => {
+      void getSuggestions(value).then((nextSuggestions) => {
+        if (!cancelled) setSuggestions(nextSuggestions)
+      }).catch(() => {
+        if (!cancelled) setSuggestions([])
+      })
+    }, 120)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timeout)
+    }
+  }, [getSuggestions, value])
 
   return (
     <>
       <Input
         data-testid="app-dialog-input"
+        list={getSuggestions ? 'app-dialog-suggestions' : undefined}
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
@@ -224,6 +251,11 @@ function PromptField({
         aria-label="Value"
         autoFocus
       />
+      {getSuggestions && (
+        <datalist id="app-dialog-suggestions" data-testid="app-dialog-suggestions">
+          {suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}
+        </datalist>
+      )}
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="outline" size="sm" data-testid="app-dialog-cancel" onClick={onCancel}>
           Cancel

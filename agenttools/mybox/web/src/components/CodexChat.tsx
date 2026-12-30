@@ -40,6 +40,24 @@ function codexWorkingDirectoryName(path: string | undefined): string {
   return normalized.split(/[\\/]/u).at(-1) ?? ''
 }
 
+function codexWorkingDirectorySuggestionTarget(projectRoot: string, inputPath: string): { parentPath: string; prefix: string; hasTrailingSlash: boolean } | null {
+  const root = projectRoot.replace(/\\/gu, '/').replace(/\/+$/u, '') || '/'
+  const input = inputPath.replace(/\\/gu, '/')
+  if (input !== root && !input.startsWith(root === '/' ? '/' : `${root}/`)) return null
+  const relative = input === root ? '' : input.slice(root === '/' ? 1 : root.length + 1)
+  const hasTrailingSlash = relative.endsWith('/')
+  const segments = relative.split('/').filter(Boolean)
+  const prefix = hasTrailingSlash ? '' : segments.pop() ?? ''
+  return { parentPath: segments.join('/'), prefix, hasTrailingSlash }
+}
+
+function absoluteProjectPath(projectRoot: string, relativePath: string): string {
+  const separator = projectRoot.includes('\\') ? '\\' : '/'
+  const trimmedRoot = projectRoot.replace(/[\\/]+$/u, '')
+  const path = relativePath.replace(/^[/\\]+/u, '').replace(/[/\\]+/gu, separator)
+  return trimmedRoot ? `${trimmedRoot}${separator}${path}` : `${separator}${path}`
+}
+
 function isCodexReasoningEffort(value: string): value is CodexReasoningEffort {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh'
 }
@@ -2076,7 +2094,38 @@ export function CodexChat({
 
   const changeWorkingDirectory = useCallback(async () => {
     if (!selectedThread) return
-    const next = await prompt('Codexの作業ディレクトリ（現在のプロジェクト内にある絶対パス。実行中のターンには反映されません）', workingDirectory)
+    let projectRoot = registeredProjects.find((entry) => entry.name === project)?.path
+    try {
+      if (!projectRoot) {
+        const projects = await api.listProjects()
+        setRegisteredProjects(projects)
+        projectRoot = projects.find((entry) => entry.name === project)?.path
+      }
+    } catch {
+      // Keep the prompt available for manual input if the project path cannot be loaded.
+    }
+    const getSuggestions = projectRoot ? async (inputPath: string) => {
+      const target = codexWorkingDirectorySuggestionTarget(projectRoot, inputPath)
+      if (!target) return []
+      const entries = await api.listFiles({
+        // An explicit empty path requests only project-root children; omitting it returns the recursive tree.
+        path: target.parentPath,
+        project,
+        showHidden: true,
+      })
+      const prefix = target.prefix.toLocaleLowerCase()
+      const directories = entries.filter((entry) => entry.kind === 'dir')
+      const exactDirectory = !target.hasTrailingSlash && target.prefix
+        ? directories.find((entry) => entry.name.toLocaleLowerCase() === prefix)
+        : undefined
+      const candidates = exactDirectory
+        ? await api.listFiles({ path: exactDirectory.path, project, showHidden: true })
+        : directories.filter((entry) => entry.name.toLocaleLowerCase().startsWith(prefix))
+      return candidates
+        .filter((entry) => entry.kind === 'dir')
+        .map((entry) => absoluteProjectPath(projectRoot, entry.path))
+    } : undefined
+    const next = await prompt('Codexの作業ディレクトリ（現在のプロジェクト内にある絶対パス。実行中のターンには反映されません）', workingDirectory, getSuggestions)
     const cwd = next?.trim()
     if (!cwd || cwd === workingDirectory) return
     writeCodexWorkingDirectoryOverride(project, selectedThread.thread_id, cwd)
@@ -2085,7 +2134,7 @@ export function CodexChat({
     setWorkingDirectoryOverrides(nextOverrides)
     setSelectedThread((current) => current?.thread_id === selectedThread.thread_id ? { ...current, cwd } : current)
     setThreads((current) => current.map((thread) => thread.thread_id === selectedThread.thread_id ? { ...thread, cwd } : thread))
-  }, [project, prompt, selectedThread, selectedThreadStorageKey, workingDirectory])
+  }, [project, prompt, registeredProjects, selectedThread, selectedThreadStorageKey, workingDirectory])
 
   const sendAsyncQuestionReplies = useCallback((replies: AsyncQuestionReply[], onResult: (accepted: boolean) => void): boolean => {
     const socket = socketRef.current
