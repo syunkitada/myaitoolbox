@@ -52,3 +52,48 @@ func TestSearchIssuesFiltersAndPaginates(t *testing.T) {
 		t.Fatalf("unexpected unsupported field error: %v", err)
 	}
 }
+
+func TestUpdateIssuePreservesOmittedAssigneeAndSavesType(t *testing.T) {
+	db, err := sql.Open("sqlite", t.TempDir()+"/update-test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE issues(id INTEGER PRIMARY KEY,key TEXT,project_key TEXT,summary TEXT,description TEXT,status TEXT,assignee TEXT,issue_type TEXT,priority TEXT,labels TEXT,due_date TEXT); INSERT INTO issues VALUES(1,'DEMO-1','DEMO','before','','To Do','user-1','Task','Medium','[]','');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &app{db: db}
+	if err = a.updateIssue("DEMO-1", map[string]any{"summary": "after", "issuetype": map[string]string{"name": "Bug"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.get("DEMO-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Fields["summary"] != "after" || got.Fields["assignee"].(map[string]string)["accountId"] != "user-1" || got.Fields["issuetype"].(map[string]string)["name"] != "Bug" {
+		t.Fatalf("unexpected updated issue: %#v", got.Fields)
+	}
+}
+
+func TestAddCommentRequiresExistingIssue(t *testing.T) {
+	db, err := sql.Open("sqlite", t.TempDir()+"/comment-test.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, err = db.Exec(`CREATE TABLE issues(id INTEGER PRIMARY KEY,key TEXT,project_key TEXT,summary TEXT,description TEXT,status TEXT,assignee TEXT,issue_type TEXT,priority TEXT,labels TEXT,due_date TEXT); CREATE TABLE comments(id INTEGER PRIMARY KEY,issue_key TEXT,body TEXT,author TEXT,created TEXT);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = (&app{db: db}).addComment("DEMO-404", "orphan"); err == nil {
+		t.Fatal("addComment succeeded for missing issue")
+	}
+	var count int
+	if err = db.QueryRow("SELECT COUNT(*) FROM comments").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("inserted %d orphan comments", count)
+	}
+}

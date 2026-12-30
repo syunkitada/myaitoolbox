@@ -128,10 +128,14 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 }
 func text(v any) string { s, _ := v.(string); return s }
 func nested(m map[string]any, k, sub, def string) string {
-	x, ok := m[k].(map[string]any)
-	if ok {
-		if s, ok := x[sub].(string); ok {
-			return s
+	switch x := m[k].(type) {
+	case map[string]any:
+		if value, ok := x[sub].(string); ok {
+			return value
+		}
+	case map[string]string:
+		if value, ok := x[sub]; ok {
+			return value
 		}
 	}
 	return def
@@ -148,6 +152,47 @@ func (a *app) get(k string) (issue, error) {
 	i.Fields = map[string]any{"project": map[string]string{"key": project}, "summary": summary, "description": desc, "status": map[string]string{"name": status}, "assignee": map[string]string{"accountId": assignee}, "issuetype": map[string]string{"name": typ}, "priority": map[string]string{"name": priority}, "labels": ls, "duedate": due}
 	return i, nil
 }
+
+func (a *app) updateIssue(key string, fields map[string]any) error {
+	if _, err := a.get(key); err != nil {
+		return err
+	}
+	cols := map[string]string{"summary": "summary", "description": "description", "assignee": "assignee", "priority": "priority", "issuetype": "issue_type", "labels": "labels", "duedate": "due_date", "status": "status"}
+	for field, col := range cols {
+		value, ok := fields[field]
+		if !ok {
+			continue
+		}
+		str := text(value)
+		switch field {
+		case "assignee":
+			str = nested(fields, field, "accountId", "")
+		case "priority", "issuetype":
+			str = nested(fields, field, "name", "")
+		case "labels":
+			b, err := json.Marshal(value)
+			if err != nil {
+				return err
+			}
+			str = string(b)
+		}
+		if _, err := a.db.Exec("UPDATE issues SET "+col+"=? WHERE key=?", str, strings.ToUpper(key)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (a *app) addComment(key, comment string) (int64, error) {
+	if _, err := a.get(key); err != nil {
+		return 0, err
+	}
+	res, err := a.db.Exec("INSERT INTO comments(issue_key,body,author,created) VALUES(?,?,?,?)", strings.ToUpper(key), comment, "local-agent", time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 func (a *app) issue(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/rest/api/3/issue/")
 	parts := strings.Split(rest, "/")
@@ -156,13 +201,20 @@ func (a *app) issue(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			v := body(r)
 			b := text(v["body"])
-			res, e := a.db.Exec("INSERT INTO comments(issue_key,body,author,created) VALUES(?,?,?,?)", k, b, "local-agent", time.Now().UTC().Format(time.RFC3339))
+			id, e := a.addComment(k, b)
 			if e != nil {
 				write(w, 404, map[string]string{"error": "issue not found"})
 				return
 			}
-			id, _ := res.LastInsertId()
 			write(w, 201, map[string]any{"id": id, "body": b, "author": map[string]string{"displayName": "local-agent"}})
+			return
+		}
+		if r.Method != http.MethodGet {
+			write(w, 405, map[string]string{"error": "method not allowed"})
+			return
+		}
+		if _, err := a.get(k); err != nil {
+			write(w, 404, map[string]string{"error": "issue not found"})
 			return
 		}
 		rows, e := a.db.Query("SELECT id,body,author,created FROM comments WHERE issue_key=? ORDER BY id", k)
@@ -210,35 +262,16 @@ func (a *app) issue(w http.ResponseWriter, r *http.Request) {
 		}
 		write(w, 200, i)
 	case http.MethodPut:
-		if _, err := a.get(k); err != nil {
-			write(w, 404, map[string]string{"error": "issue not found"})
-			return
-		}
 		v := body(r)
 		f, _ := v["fields"].(map[string]any)
 		if f == nil {
 			f = v
 		}
-		if s := text(f["summary"]); s != "" {
-			_, _ = a.db.Exec("UPDATE issues SET summary=? WHERE key=?", s, k)
+		if err := a.updateIssue(k, f); err != nil {
+			write(w, 404, map[string]string{"error": "issue not found"})
+			return
 		}
-		for field, col := range map[string]string{"description": "description", "assignee": "assignee", "priority": "priority", "labels": "labels", "duedate": "due_date"} {
-			if val, ok := f[field]; ok {
-				str := text(val)
-				if field == "assignee" {
-					str = nested(f, field, "accountId", "")
-				}
-				if field == "priority" {
-					str = nested(f, field, "name", "Medium")
-				}
-				if field == "labels" {
-					b, _ := json.Marshal(val)
-					str = string(b)
-				}
-				_, _ = a.db.Exec("UPDATE issues SET "+col+"=? WHERE key=?", str, k)
-			}
-		}
-		write(w, 204, nil)
+		w.WriteHeader(http.StatusNoContent)
 	case http.MethodPost:
 		i, e := a.get(k)
 		if e != nil {
@@ -537,16 +570,22 @@ func mcpHandler(a *app) http.Handler {
 		return nil, i, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_issue", Description: "Update issue fields or status", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}, "assignee": map[string]any{"type": "string"}}, "required": []string{"key"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
-		Key      string `json:"key"`
-		Summary  string `json:"summary"`
-		Status   string `json:"status"`
-		Assignee string `json:"assignee"`
+		Key      string  `json:"key"`
+		Summary  string  `json:"summary"`
+		Status   string  `json:"status"`
+		Assignee *string `json:"assignee"`
 	}) (*mcp.CallToolResult, any, error) {
-		if _, e := a.get(in.Key); e != nil {
-			return nil, nil, e
+		fields := map[string]any{}
+		if in.Summary != "" {
+			fields["summary"] = in.Summary
 		}
-		_, e := a.db.Exec("UPDATE issues SET summary=CASE WHEN ?='' THEN summary ELSE ? END,status=CASE WHEN ?='' THEN status ELSE ? END,assignee=? WHERE key=?", in.Summary, in.Summary, in.Status, in.Status, in.Assignee, in.Key)
-		if e != nil {
+		if in.Status != "" {
+			fields["status"] = in.Status
+		}
+		if in.Assignee != nil {
+			fields["assignee"] = map[string]any{"accountId": *in.Assignee}
+		}
+		if e := a.updateIssue(in.Key, fields); e != nil {
 			return nil, nil, e
 		}
 		i, e := a.get(in.Key)
@@ -556,11 +595,10 @@ func mcpHandler(a *app) http.Handler {
 		Key  string `json:"key"`
 		Body string `json:"body"`
 	}) (*mcp.CallToolResult, any, error) {
-		res, e := a.db.Exec("INSERT INTO comments(issue_key,body,author,created) VALUES(?,?,?,?)", in.Key, in.Body, "local-agent", time.Now().UTC().Format(time.RFC3339))
+		id, e := a.addComment(in.Key, in.Body)
 		if e != nil {
 			return nil, nil, e
 		}
-		id, _ := res.LastInsertId()
 		return nil, map[string]any{"id": id, "body": in.Body, "issueKey": in.Key}, nil
 	})
 
