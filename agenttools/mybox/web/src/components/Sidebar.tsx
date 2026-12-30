@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, Sparkles, SquareKanban, X } from 'lucide-react'
-import { api, CodexActiveSession, Meta, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
+import { api, CodexActiveSession, Meta, Project, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
 import { clearProject, dirName, encodePath, getProject, projectUrlFor, setProject } from '../utils/routes'
 import type { HerdrAgent, HerdrOverview, ProjectGitStatus } from '../api/client'
 import { CODEX_SESSIONS_DELETED_EVENT, type CodexSessionsDeletedDetail } from '../lib/codex-session-events'
@@ -106,6 +106,27 @@ function isActiveCodexSession(status: string): boolean {
     'needsapproval',
     'approvalrequired',
   ].includes(normalized)
+}
+
+function isProjectPathWithin(parentPath: string, candidatePath: string): boolean {
+  const normalize = (path: string) => {
+    const isWindowsPath = /^[a-z]:[\\/]|^\\\\/i.test(path)
+    const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '') || '/'
+    return isWindowsPath ? normalized.toLowerCase() : normalized
+  }
+  const parent = normalize(parentPath)
+  const candidate = normalize(candidatePath)
+  return candidate === parent || candidate.startsWith(parent.endsWith('/') ? parent : `${parent}/`)
+}
+
+function projectNamesWithin(projectName: string, projects: Project[]): Set<string> {
+  const parent = projects.find((candidate) => candidate.name === projectName)
+  if (!parent) return new Set([projectName])
+  return new Set(
+    projects
+      .filter((candidate) => isProjectPathWithin(parent.path, candidate.path))
+      .map((candidate) => candidate.name),
+  )
 }
 
 function useActiveCodexSessions(projects: string[]): {
@@ -554,6 +575,43 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
   const { setOpenMobile, state } = useSidebar()
   const collapsed = state === 'collapsed'
   const sidebarStats = useSidebarStats()
+  const projectKey = meta?.projects?.join('\0') ?? ''
+  const [registeredProjects, setRegisteredProjects] = useState<Project[]>([])
+  useEffect(() => {
+    let cancelled = false
+    let loading = false
+    const projectNames = new Set(projectKey ? projectKey.split('\0') : [])
+    if (projectNames.size === 0 || typeof api.listProjects !== 'function') {
+      setRegisteredProjects([])
+      return
+    }
+    setRegisteredProjects([])
+    const refresh = async () => {
+      if (loading) return
+      loading = true
+      try {
+        const projects = await api.listProjects()
+        if (!cancelled) setRegisteredProjects(projects.filter(({ name }) => projectNames.has(name)))
+      } catch {
+        // Keep the last successful mapping and retry on the next refresh.
+      } finally {
+        loading = false
+      }
+    }
+    void refresh()
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, CODEX_SESSIONS_REFRESH_INTERVAL_MS)
+    const onVisible = () => {
+      if (!document.hidden) void refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [projectKey])
   const codexSidebarSessions = useActiveCodexSessions(meta?.projects ?? [])
   useEffect(() => {
     const statuses = codexSidebarSessions.sessions.map(({ thread }) => thread.status)
@@ -679,10 +737,13 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
         <SidebarMenu className="sidebar-projects mt-1 pb-2">
           {(meta?.projects ?? []).map((p) => {
             const gs = gitStatus[p]
-            const codexSessions = codexSidebarSessions.sessions.filter((session) => session.project === p)
+            const projectsInBranch = projectNamesWithin(p, registeredProjects)
+            const codexSessions = codexSidebarSessions.sessions.filter((session) => projectsInBranch.has(session.project))
             const projectAgents = projectAgentsFor(herdr, p)
             const herdrWorkspaceStatus = workspaceStatus(p)
-            const liveCodexStatus = codexSessionStatus?.project === p ? codexSessionStatus.status : null
+            const liveCodexStatus = codexSessionStatus && projectsInBranch.has(codexSessionStatus.project)
+              ? codexSessionStatus.status
+              : null
             const externalStatuses = [
               ...(herdrWorkspaceStatus ? [herdrWorkspaceStatus] : []),
               ...codexSessions.map(({ thread }) => thread.status),
