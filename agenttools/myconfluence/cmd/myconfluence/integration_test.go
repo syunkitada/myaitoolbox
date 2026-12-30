@@ -52,8 +52,14 @@ func TestHTTPAndMCPPageWorkflow(t *testing.T) {
 		defer resp.Body.Close()
 		return resp.StatusCode
 	}
+	if got := do("POST", "/api/pages", `{"space":"DEMO","title":"   ","body":"invalid"}`); got != 400 {
+		t.Fatalf("blank title create status %d", got)
+	}
 	if got := do("POST", "/api/pages", `{"space":"DEMO","title":"Alpha","body":"before"}`); got != 201 {
 		t.Fatalf("create status %d", got)
+	}
+	if got := do("PUT", "/api/pages/1", `{"title":"  ","body":"invalid"}`); got != 400 {
+		t.Fatalf("blank title update status %d", got)
 	}
 	if got := do("GET", "/api/search?q=Alpha", ""); got != 200 {
 		t.Fatalf("search status %d", got)
@@ -71,11 +77,20 @@ func TestHTTPAndMCPPageWorkflow(t *testing.T) {
 		t.Fatalf("missing page update status %d", got)
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	clientSessionCtx := context.Background()
 	session, e := client.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: srv.URL + "/mcp"}, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
 	defer session.Close()
+	invalidCreate, e := session.CallTool(clientSessionCtx, &mcp.CallToolParams{Name: "create_page", Arguments: map[string]any{"space": "DEMO", "title": "   "}})
+	if e != nil || !invalidCreate.IsError {
+		t.Fatalf("blank MCP create title should fail: result=%v err=%v", invalidCreate, e)
+	}
+	invalidUpdate, e := session.CallTool(clientSessionCtx, &mcp.CallToolParams{Name: "update_page", Arguments: map[string]any{"id": 1, "title": "  ", "body": "changed"}})
+	if e != nil || !invalidUpdate.IsError {
+		t.Fatalf("blank MCP update title should fail: result=%v err=%v", invalidUpdate, e)
+	}
 	created, e := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "create_page", Arguments: map[string]any{"space": "DEMO", "title": "MCP page", "body": "mcp body"}})
 	if e != nil || created.IsError {
 		t.Fatalf("MCP create: result=%v err=%v", created, e)

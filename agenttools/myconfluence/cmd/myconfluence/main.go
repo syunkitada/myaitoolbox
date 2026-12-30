@@ -123,7 +123,7 @@ func (a *app) pages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		space := strings.ToUpper(str(v["space"]))
-		title := str(v["title"])
+		title := strings.TrimSpace(str(v["title"]))
 		if space == "" || title == "" {
 			respond(w, 400, map[string]string{"error": "space and title required"})
 			return
@@ -238,6 +238,7 @@ func (a *app) page(w http.ResponseWriter, r *http.Request) {
 			respond(w, 400, map[string]string{"error": "title and body are required"})
 			return
 		}
+		title = strings.TrimSpace(title)
 		res, e := a.db.Exec("UPDATE pages SET title=?,body=?,updated=? WHERE id=?", title, body, time.Now().UTC().Format(time.RFC3339), id)
 		if e != nil {
 			respond(w, 500, map[string]string{"error": e.Error()})
@@ -314,7 +315,11 @@ func mcpHandler(a *app) http.Handler {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 	}) (*mcp.CallToolResult, any, error) {
-		res, e := a.db.Exec("INSERT INTO pages(space,title,body,updated) VALUES(?,?,?,?)", strings.ToUpper(in.Space), in.Title, in.Body, time.Now().UTC().Format(time.RFC3339))
+		space, title := strings.ToUpper(strings.TrimSpace(in.Space)), strings.TrimSpace(in.Title)
+		if space == "" || title == "" {
+			return nil, nil, fmt.Errorf("space and title are required")
+		}
+		res, e := a.db.Exec("INSERT INTO pages(space,title,body,updated) VALUES(?,?,?,?)", space, title, in.Body, time.Now().UTC().Format(time.RFC3339))
 		if e != nil {
 			return nil, nil, e
 		}
@@ -330,7 +335,11 @@ func mcpHandler(a *app) http.Handler {
 		Title string `json:"title"`
 		Body  string `json:"body"`
 	}) (*mcp.CallToolResult, any, error) {
-		res, e := a.db.Exec("UPDATE pages SET title=?,body=?,updated=? WHERE id=?", in.Title, in.Body, time.Now().UTC().Format(time.RFC3339), in.ID)
+		title := strings.TrimSpace(in.Title)
+		if title == "" {
+			return nil, nil, fmt.Errorf("title is required")
+		}
+		res, e := a.db.Exec("UPDATE pages SET title=?,body=?,updated=? WHERE id=?", title, in.Body, time.Now().UTC().Format(time.RFC3339), in.ID)
 		if e != nil {
 			return nil, nil, e
 		}
