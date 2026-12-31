@@ -176,7 +176,7 @@ func TestTaskRepositoryArchiveWithoutTmpDir(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestTaskRepositoryArchiveStagesOnlyTaskPaths(t *testing.T) {
+func TestTaskRepositoryArchiveDoesNotStageUntrackedTaskMove(t *testing.T) {
 	root := t.TempDir()
 	initGitRepoForTest(t, root)
 	repo := NewTaskRepository(root)
@@ -188,13 +188,13 @@ func TestTaskRepositoryArchiveStagesOnlyTaskPaths(t *testing.T) {
 	require.NoError(t, repo.Archive(context.Background(), id))
 
 	staged := runGitForTest(t, root, "diff", "--cached", "--name-status", "--no-renames")
-	assert.Contains(t, staged, "_archives/_tasks/"+id+"/task.md")
-	assert.NotContains(t, staged, "unrelated.md")
-	status := runGitForTest(t, root, "status", "--porcelain")
+	assert.Empty(t, staged)
+	status := runGitForTest(t, root, "status", "--porcelain", "--untracked-files=all", "--no-renames")
+	assert.Contains(t, status, "?? _archives/_tasks/"+id+"/task.md")
 	assert.Contains(t, status, "?? unrelated.md")
 }
 
-func TestTaskRepositoryArchiveStagesTrackedTaskDeletion(t *testing.T) {
+func TestTaskRepositoryArchiveDoesNotStageTrackedTaskMove(t *testing.T) {
 	root := t.TempDir()
 	initGitRepoForTest(t, root)
 	repo := NewTaskRepository(root)
@@ -208,10 +208,10 @@ func TestTaskRepositoryArchiveStagesTrackedTaskDeletion(t *testing.T) {
 	require.NoError(t, repo.Archive(context.Background(), id))
 
 	staged := runGitForTest(t, root, "diff", "--cached", "--name-status", "--no-renames")
-	assert.Contains(t, staged, "_tasks/"+id+"/task.md")
-	assert.Contains(t, staged, "_archives/_tasks/"+id+"/task.md")
-	assert.NotContains(t, staged, "unrelated.md")
-	status := runGitForTest(t, root, "status", "--porcelain")
+	assert.Empty(t, staged)
+	status := runGitForTest(t, root, "status", "--porcelain", "--untracked-files=all", "--no-renames")
+	assert.Contains(t, status, " D _tasks/"+id+"/task.md")
+	assert.Contains(t, status, "?? _archives/_tasks/"+id+"/task.md")
 	assert.Contains(t, status, "?? unrelated.md")
 }
 

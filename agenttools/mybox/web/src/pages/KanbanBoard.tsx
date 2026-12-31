@@ -294,6 +294,8 @@ interface ColumnProps {
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
+  onArchiveAll?: () => void
+  archivingAll?: boolean
   onDelete?: (task: Task) => void
   onStartChat: (task: Task) => void
   onPreview: (task: Task) => void
@@ -311,6 +313,8 @@ function Column({
   herdrOverviews,
   onOpen,
   onArchive,
+  onArchiveAll,
+  archivingAll,
   onDelete,
   onStartChat,
   onPreview,
@@ -330,8 +334,21 @@ function Column({
       data-testid={`column-${status}`}
     >
       <h2 className="board-column-title mb-2.5 flex items-center justify-between border-b pb-2 text-sm font-semibold tracking-wider uppercase">
-        {label}
-        <span className="muted text-muted-foreground">{tasks.length}</span>
+        <span>{label}</span>
+        <span className="flex items-center gap-2">
+          {!readonly && onArchiveAll && tasks.length > 0 && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={archivingAll}
+              onClick={onArchiveAll}
+            >
+              <Archive />
+              {archivingAll ? 'Archiving…' : 'Archive all'}
+            </Button>
+          )}
+          <span className="muted text-muted-foreground">{tasks.length}</span>
+        </span>
       </h2>
       <div className="board-column-body flex flex-col gap-2">
         {tasks.map((t) => (
@@ -510,6 +527,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   const [tasks, setTasks] = useState<Task[]>([])
   const [globalHerdrOverviews, setGlobalHerdrOverviews] = useState<Record<string, HerdrOverview>>({})
   const [error, setError] = useState<string | null>(null)
+  const [archivingAllDone, setArchivingAllDone] = useState(false)
   const [newTaskOpen, setNewTaskOpen] = useState(false)
   const [taskMarkdown, setTaskMarkdown] = useState<{ task: Task; content: string } | null>(null)
   const [taskMarkdownLoading, setTaskMarkdownLoading] = useState(false)
@@ -564,11 +582,15 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     return request
   }, [])
 
-  const load = useCallback(() => {
-    void api
-      .listTasks({})
-      .then(setTasks)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+  const load = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+    try {
+      setTasks(await api.listTasks({}))
+      return { ok: true }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setError(message)
+      return { ok: false, message }
+    }
   }, [])
 
   // プロジェクトBoard ⇔ 全プロジェクト横断Board は同一コンポーネントの再利用になるため、
@@ -877,6 +899,47 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     [confirm, load],
   )
 
+  const handleArchiveAllDone = useCallback(async () => {
+    const project = currentProject
+    const doneTasks = tasks.filter((task) => task.status === 'done' && !task.archived)
+    if (!project || doneTasks.length === 0 || archivingAllDone) return
+
+    setArchivingAllDone(true)
+    try {
+      const message = `Done の ${doneTasks.length} 件をまとめてアーカイブしますか？\n各タスク内の tmp ディレクトリも削除されます。元に戻せません。`
+      if (!(await confirm(message))) return
+
+      const failedTasks: { task: Task; message: string }[] = []
+      for (const task of doneTasks) {
+        try {
+          await api.archiveTask(task.id, project)
+        } catch (e) {
+          failedTasks.push({
+            task,
+            message: e instanceof Error ? e.message : String(e),
+          })
+        }
+      }
+
+      const refreshResult = getProject() === project ? await load() : null
+      if (failedTasks.length > 0) {
+        const names = failedTasks
+          .slice(0, 5)
+          .map(({ task, message: failure }) => `${task.title}: ${failure}`)
+          .join(', ')
+        const more = failedTasks.length > 5 ? ` ほか${failedTasks.length - 5}件` : ''
+        const refreshFailure = refreshResult?.ok === false
+          ? ` 一覧の再読込にも失敗しました: ${refreshResult.message}`
+          : ''
+        setError(`${doneTasks.length - failedTasks.length}件をアーカイブしました。${failedTasks.length}件に失敗しました: ${names}${more}${refreshFailure}`)
+      } else if (refreshResult?.ok) {
+        setError(null)
+      }
+    } finally {
+      setArchivingAllDone(false)
+    }
+  }, [archivingAllDone, confirm, currentProject, load, tasks])
+
   const handleDelete = useCallback(
     (task: Task) => {
       void (async () => {
@@ -975,9 +1038,11 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
             onArchive={handleArchive}
+            onArchiveAll={handleArchiveAllDone}
+            archivingAll={archivingAllDone}
             onDelete={handleDelete}
-              onStartChat={handleStartChat}
-              onPreview={handlePreview}
+            onStartChat={handleStartChat}
+            onPreview={handlePreview}
             showProject={isGlobal}
             readonly={isGlobal}
           />

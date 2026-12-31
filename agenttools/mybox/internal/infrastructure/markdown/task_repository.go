@@ -331,7 +331,7 @@ func (r *TaskRepository) Update(ctx context.Context, task domain.Task) error {
 	return fsutil.WriteFileAtomic(path, []byte(out), 0o644)
 }
 
-func (r *TaskRepository) Archive(ctx context.Context, id string) error {
+func (r *TaskRepository) Archive(_ context.Context, id string) error {
 	if err := validateTaskID(id); err != nil {
 		return err
 	}
@@ -355,15 +355,7 @@ func (r *TaskRepository) Archive(ctx context.Context, id string) error {
 	if err := os.Rename(src, dst); err != nil {
 		return err
 	}
-	// git mv は非追跡ファイル（未コミットの変更）を含むディレクトリで
-	// "source directory is empty" 等で失敗するため、os.Rename + 対象パスだけの
-	// git add -A で、追跡・非追跡どちらでも移動を正しくステージする。
-	if isGitRepo(r.root) {
-		if err := stageGitPaths(ctx, r.root, dst); err != nil {
-			return err
-		}
-		return stageDeletedGitPaths(ctx, r.root, src)
-	}
+	// Archive is a filesystem-only operation; it does not inspect or change Git state.
 	return nil
 }
 

@@ -825,8 +825,8 @@ export const api = {
   updateTask: (id: string, req: UpdateTaskRequest) =>
     request<Task>('PATCH', `/api/tasks/${encodeURIComponent(id)}`, req),
 
-  archiveTask: (id: string) =>
-    request<void>('POST', `/api/tasks/${encodeURIComponent(id)}/archive`),
+  archiveTask: (id: string, project?: string) =>
+    request<void>('POST', `/api/tasks/${encodeURIComponent(id)}/archive`, undefined, project),
 
   deleteTask: (id: string) =>
     request<void>('DELETE', `/api/tasks/${encodeURIComponent(id)}`),
