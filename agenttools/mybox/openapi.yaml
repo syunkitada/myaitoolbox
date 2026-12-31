@@ -1249,7 +1249,7 @@ paths:
       operationId: streamCodexThread
       summary: Stream Codex thread events and accept conversation controls over WebSocket
       description: |
-        WebSocket clients may send `{"type":"handoff"}` to release mybox's app-server subscription and close all mybox streams for this conversation. A successful release closes existing streams with code 4001 and reason `external_handoff`; later streams receive a `delegated` event. If release fails, the requesting stream receives an `error` event and remains connected, while new streams receive `handoff_pending` until release succeeds. Set `take_back=1` to explicitly resume a handed-off conversation in mybox.
+        WebSocket clients may send `{"type":"handoff"}` to release mybox's app-server subscription and close all mybox streams for this conversation. A successful release closes existing streams with code 4001 and reason `external_handoff`; later streams receive a `delegated` event. If release fails, the requesting stream receives an `error` event and remains connected, while new streams receive `handoff_pending` until release succeeds. Error event messages include the mybox operation and thread ID. For app-server JSON-RPC failures they also include the RPC method, request ID, error code, and message. mybox does not append request parameters, prompt text, or image payloads to the diagnostics. Set `take_back=1` to explicitly resume a handed-off conversation in mybox.
       parameters:
         - name: id
           in: path

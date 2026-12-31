@@ -152,6 +152,27 @@ type codexRPCError struct {
 	Data    json.RawMessage `json:"data,omitempty"`
 }
 
+func (e *codexRPCError) Error() string {
+	if e == nil {
+		return "codex app-server RPC failed"
+	}
+	return e.Message
+}
+
+type codexRPCFailure struct {
+	Method    string
+	RequestID uint64
+	Code      int
+	Message   string
+}
+
+func (e *codexRPCFailure) Error() string {
+	if e == nil {
+		return "codex app-server RPC failed"
+	}
+	return fmt.Sprintf("Codex app-server RPC failed: method=%s request_id=%d code=%d message=%s", e.Method, e.RequestID, e.Code, e.Message)
+}
+
 type codexRPCResult struct {
 	result json.RawMessage
 	err    error
@@ -929,6 +950,18 @@ func (p *codexAppServerProcess) request(ctx context.Context, method string, para
 	}
 	select {
 	case result := <-ch:
+		if result.err != nil {
+			var rpcError *codexRPCError
+			if errors.As(result.err, &rpcError) {
+				return nil, &codexRPCFailure{
+					Method:    method,
+					RequestID: id,
+					Code:      rpcError.Code,
+					Message:   rpcError.Message,
+				}
+			}
+			return nil, result.err
+		}
 		return result.result, result.err
 	case <-ctx.Done():
 		p.pendingMu.Lock()
@@ -1030,7 +1063,7 @@ func (p *codexAppServerProcess) handleRPCMessage(data []byte) {
 		return
 	}
 	if message.Error != nil {
-		ch <- codexRPCResult{err: fmt.Errorf("codex app-server: %s", message.Error.Message)}
+		ch <- codexRPCResult{err: message.Error}
 	} else {
 		ch <- codexRPCResult{result: message.Result}
 	}
@@ -1928,7 +1961,7 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 	collaborationMode, approvalsReviewer, err = s.codexAppServer.attachThread(resumeCtx, p, key, c.QueryParam("take_back") == "1")
 	cancelResume()
 	if err != nil {
-		message := map[string]string{"type": "error", "error": err.Error()}
+		message := map[string]string{"type": "error", "error": formatCodexWebSocketError("thread/resume", threadID, err)}
 		if errors.Is(err, errCodexThreadHandedOff) {
 			message = map[string]string{"type": "delegated"}
 		} else if errors.Is(err, errCodexThreadHandoffPending) {
@@ -1951,19 +1984,30 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 		}
 		var request codexClientMessage
 		if err := json.Unmarshal(data, &request); err != nil {
-			client.push(map[string]string{"type": "error", "error": "Invalid Codex control message"})
+			client.push(map[string]string{
+				"type":  "error",
+				"error": formatCodexWebSocketError("unknown", key.thread, errors.New("invalid Codex control message")),
+			})
 			continue
 		}
 		if request.Type == "handoff" {
 			if err := s.codexAppServer.handoffThread(p, key); err != nil {
-				client.push(map[string]any{"type": "error", "error": err.Error(), "request_id": request.RequestID})
+				client.push(map[string]any{
+					"type":       "error",
+					"error":      formatCodexWebSocketError(request.Type, key.thread, err),
+					"request_id": request.RequestID,
+				})
 				continue
 			}
 			return nil
 		}
 		result, err := s.handleCodexClientMessageWithResult(c.Request().Context(), p, key, app.Project.Path, request)
 		if err != nil {
-			client.push(map[string]any{"type": "error", "error": err.Error(), "request_id": request.RequestID})
+			client.push(map[string]any{
+				"type":       "error",
+				"error":      formatCodexWebSocketError(request.Type, key.thread, err),
+				"request_id": request.RequestID,
+			})
 		} else if request.Type == "prompt" || request.Type == "plan_handoff" {
 			message := map[string]any{"type": "prompt_started"}
 			if request.RequestID != "" {
@@ -1976,6 +2020,13 @@ func (s *Server) streamCodexThread(c echo.Context) error {
 			client.push(map[string]any{"type": "control_response", "control": request.Type, "request_id": request.RequestID, "result": result})
 		}
 	}
+}
+
+func formatCodexWebSocketError(operation, threadID string, err error) string {
+	if err == nil {
+		return fmt.Sprintf("operation=%s thread_id=%s", operation, threadID)
+	}
+	return fmt.Sprintf("operation=%s thread_id=%s: %s", operation, threadID, err.Error())
 }
 
 func isCodexActiveWriterConflict(err error) bool {
