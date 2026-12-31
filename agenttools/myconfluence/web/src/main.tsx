@@ -32,7 +32,7 @@ function App() {
     setPages((await response.json()) as Page[]);
   }
 
-  async function open(page: Page) {
+  async function open(page: Page, updateRoute = true) {
     const response = await fetch(`/api/pages/${page.id}/comments`);
     if (!response.ok) throw new Error(await errorMessage(response));
     const nextComments = (await response.json()) as Comment[];
@@ -40,6 +40,7 @@ function App() {
     setTitle(page.title);
     setBody(page.body);
     setComments(nextComments);
+    if (updateRoute) window.history.replaceState(null, '', `#/page/${page.id}`);
   }
 
   async function save(event: React.FormEvent) {
@@ -79,7 +80,19 @@ function App() {
   }
 
   useEffect(() => {
-    void load('').catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Could not load pages'));
+    async function initialize() {
+      try {
+        await load('');
+        const match = window.location.hash.match(/^#\/page\/(\d+)$/);
+        if (!match) return;
+        const response = await fetch(`/api/pages/${match[1]}`);
+        if (!response.ok) throw new Error(await errorMessage(response));
+        await open((await response.json()) as Page, false);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : 'Could not load pages');
+      }
+    }
+    void initialize();
   }, []);
 
   return <main>
@@ -90,7 +103,7 @@ function App() {
         <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search pages" />
         <button>Search</button>
       </form>
-      <button onClick={() => { setSelected(null); setTitle(''); setBody(''); setError(''); }}>＋ New page</button>
+      <button onClick={() => { setSelected(null); setTitle(''); setBody(''); setError(''); window.history.replaceState(null, '', window.location.pathname + window.location.search); }}>＋ New page</button>
       {pages.map(page => <button className="item" key={page.id} onClick={() => { void open(page).catch(cause => setError(String(cause))); }}>{page.title}</button>)}
     </aside>
     <section>

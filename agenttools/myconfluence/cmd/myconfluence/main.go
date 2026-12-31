@@ -30,6 +30,17 @@ type Page struct {
 	ParentID int64  `json:"parentId"`
 	Updated  string `json:"updated"`
 	Self     string `json:"self,omitempty"`
+	WebURL   string `json:"web_url,omitempty"`
+}
+
+type mcpPage struct {
+	ID       int64  `json:"id"`
+	Space    string `json:"space"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	ParentID int64  `json:"parentId"`
+	Updated  string `json:"updated"`
+	WebURL   string `json:"web_url,omitempty"`
 }
 
 func main() {
@@ -184,6 +195,7 @@ func (a *app) pages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
+		p.WebURL = webUIURL(a.publicBaseURL, "/page/"+strconv.FormatInt(p.ID, 10))
 		out = append(out, p)
 	}
 	if e := rows.Err(); e != nil {
@@ -197,8 +209,13 @@ func (a *app) get(id int64) (Page, error) {
 	e := a.db.QueryRow("SELECT id,space,title,body,parent_id,updated FROM pages WHERE id=?", id).Scan(&p.ID, &p.Space, &p.Title, &p.Body, &p.ParentID, &p.Updated)
 	if e == nil {
 		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
+		p.WebURL = webUIURL(a.publicBaseURL, "/page/"+strconv.FormatInt(p.ID, 10))
 	}
 	return p, e
+}
+
+func pageForMCP(p Page) mcpPage {
+	return mcpPage{ID: p.ID, Space: p.Space, Title: p.Title, Body: p.Body, ParentID: p.ParentID, Updated: p.Updated, WebURL: p.WebURL}
 }
 func (a *app) page(w http.ResponseWriter, r *http.Request) {
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/pages/"), "/")
@@ -217,7 +234,8 @@ func (a *app) page(w http.ResponseWriter, r *http.Request) {
 			respond(w, 405, map[string]string{"error": "method not allowed"})
 			return
 		}
-		if _, err := a.get(id); err != nil {
+		page, err := a.get(id)
+		if err != nil {
 			respond(w, 404, map[string]string{"error": "page not found"})
 			return
 		}
@@ -234,7 +252,7 @@ func (a *app) page(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			cid, _ := res.LastInsertId()
-			respond(w, 201, map[string]any{"id": cid, "body": b, "author": "local-agent"})
+			respond(w, 201, map[string]any{"id": cid, "body": b, "author": "local-agent", "web_url": page.WebURL})
 			return
 		}
 		rows, e := a.db.Query("SELECT id,body,author,created FROM comments WHERE page_id=? ORDER BY id", id)
@@ -309,6 +327,7 @@ func (a *app) search(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
+		p.WebURL = webUIURL(a.publicBaseURL, "/page/"+strconv.FormatInt(p.ID, 10))
 		out = append(out, p)
 	}
 	if e := rows.Err(); e != nil {
@@ -327,14 +346,15 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		defer rows.Close()
-		out := []Page{}
+		out := []mcpPage{}
 		for rows.Next() {
 			var p Page
 			if e = rows.Scan(&p.ID, &p.Space, &p.Title, &p.Body, &p.ParentID, &p.Updated); e != nil {
 				return nil, nil, e
 			}
 			p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
-			out = append(out, p)
+			p.WebURL = webUIURL(a.publicBaseURL, "/page/"+strconv.FormatInt(p.ID, 10))
+			out = append(out, pageForMCP(p))
 		}
 		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()
 	})
@@ -345,7 +365,8 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		return mcpServiceURLContent(a.publicBaseURL, p), p, nil
+		result := pageForMCP(p)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_page", Description: "Create a page in an existing space", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"space": map[string]any{"type": "string"}, "title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"space", "title"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Space string `json:"space"`
@@ -365,7 +386,8 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		p, e := a.get(id)
-		return mcpServiceURLContent(a.publicBaseURL, p), p, e
+		result := pageForMCP(p)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_page", Description: "Update a page title and body", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}, "title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"id", "title", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		ID    int64  `json:"id"`
@@ -385,13 +407,15 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, sql.ErrNoRows
 		}
 		p, e := a.get(in.ID)
-		return mcpServiceURLContent(a.publicBaseURL, p), p, e
+		result := pageForMCP(p)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a comment to a page", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"page_id": map[string]any{"type": "integer"}, "body": map[string]any{"type": "string"}}, "required": []string{"page_id", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		PageID int64  `json:"page_id"`
 		Body   string `json:"body"`
 	}) (*mcp.CallToolResult, any, error) {
-		if _, e := a.get(in.PageID); e != nil {
+		page, e := a.get(in.PageID)
+		if e != nil {
 			return nil, nil, e
 		}
 		res, e := a.db.Exec("INSERT INTO comments(page_id,body,author,created) VALUES(?,?,?,?)", in.PageID, in.Body, "local-agent", time.Now().UTC().Format(time.RFC3339))
@@ -402,7 +426,7 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		result := map[string]any{"id": id, "page_id": in.PageID, "body": in.Body, "author": "local-agent"}
+		result := map[string]any{"id": id, "page_id": in.PageID, "body": in.Body, "author": "local-agent", "web_url": page.WebURL}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)

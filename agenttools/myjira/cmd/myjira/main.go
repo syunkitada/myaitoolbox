@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,6 +28,13 @@ type issue struct {
 	Key    string         `json:"key"`
 	Fields map[string]any `json:"fields"`
 	Self   string         `json:"self,omitempty"`
+	WebURL string         `json:"web_url,omitempty"`
+}
+type mcpIssue struct {
+	ID     int64          `json:"id"`
+	Key    string         `json:"key"`
+	Fields map[string]any `json:"fields"`
+	WebURL string         `json:"web_url,omitempty"`
 }
 
 func main() {
@@ -155,7 +163,7 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 	key := fmt.Sprintf("%s-%d", strings.ToUpper(pk), id)
 	_, _ = a.db.Exec("UPDATE issues SET key=? WHERE id=?", key, id)
 	i, _ := a.get(key)
-	write(w, 201, map[string]any{"id": fmt.Sprint(id), "key": key, "self": i.Self, "fields": i.Fields})
+	write(w, 201, map[string]any{"id": fmt.Sprint(id), "key": key, "self": i.Self, "web_url": i.WebURL, "fields": i.Fields})
 }
 func text(v any) string { s, _ := v.(string); return s }
 func nested(m map[string]any, k, sub, def string) string {
@@ -182,7 +190,20 @@ func (a *app) get(k string) (issue, error) {
 	_ = json.Unmarshal([]byte(labels), &ls)
 	i.Fields = map[string]any{"project": map[string]string{"key": project}, "summary": summary, "description": desc, "status": map[string]string{"name": status}, "assignee": map[string]string{"accountId": assignee}, "issuetype": map[string]string{"name": typ}, "priority": map[string]string{"name": priority}, "labels": ls, "duedate": due}
 	i.Self = publicURL(a.publicBaseURL, "/rest/api/3/issue/"+i.Key)
+	i.WebURL = webUIURL(a.publicBaseURL, "/issue/"+url.PathEscape(i.Key))
 	return i, nil
+}
+
+func issueForMCP(i issue) mcpIssue {
+	return mcpIssue{ID: i.ID, Key: i.Key, Fields: i.Fields, WebURL: i.WebURL}
+}
+
+func issuesForMCP(issues []issue) []mcpIssue {
+	out := make([]mcpIssue, len(issues))
+	for i, item := range issues {
+		out[i] = issueForMCP(item)
+	}
+	return out
 }
 
 func (a *app) updateIssue(key string, fields map[string]any) error {
@@ -580,7 +601,7 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		result := map[string]any{"startAt": in.StartAt, "maxResults": len(out), "total": total, "issues": out}
+		result := map[string]any{"startAt": in.StartAt, "maxResults": len(out), "total": total, "issues": issuesForMCP(out)}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 
@@ -600,7 +621,8 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(key)
-		return mcpServiceURLContent(a.publicBaseURL, i), i, e
+		result := issueForMCP(i)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_issue", Description: "Update issue fields or status", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}, "assignee": map[string]any{"type": "string"}}, "required": []string{"key"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Key      string  `json:"key"`
@@ -622,7 +644,8 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(in.Key)
-		return mcpServiceURLContent(a.publicBaseURL, i), i, e
+		result := issueForMCP(i)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "comment_issue", Description: "Add a comment to an issue", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"key", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Key  string `json:"key"`
@@ -632,7 +655,11 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		result := map[string]any{"id": id, "body": in.Body, "issueKey": in.Key}
+		i, e := a.get(in.Key)
+		if e != nil {
+			return nil, nil, e
+		}
+		result := map[string]any{"id": id, "body": in.Body, "issueKey": in.Key, "web_url": i.WebURL}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 
@@ -648,7 +675,8 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(in.Key)
-		return mcpServiceURLContent(a.publicBaseURL, i), i, e
+		result := issueForMCP(i)
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "link_issues", Description: "Create a directional link between two issues", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string"}, "target": map[string]any{"type": "string"}, "type": map[string]any{"type": "string"}}, "required": []string{"source", "target", "type"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Source string `json:"source"`
@@ -662,7 +690,9 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		_, e := a.db.Exec("INSERT INTO links(source,target,link_type) VALUES(?,?,?)", in.Source, in.Target, in.Type)
-		result := map[string]string{"source": in.Source, "target": in.Target, "type": in.Type}
+		source, _ := a.get(in.Source)
+		target, _ := a.get(in.Target)
+		result := map[string]string{"source": in.Source, "target": in.Target, "type": in.Type, "source_web_url": source.WebURL, "target_web_url": target.WebURL}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)

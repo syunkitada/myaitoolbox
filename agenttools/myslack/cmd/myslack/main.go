@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ type message struct {
 	Text      string     `json:"text"`
 	ThreadTS  string     `json:"thread_ts,omitempty"`
 	Reactions []reaction `json:"reactions,omitempty"`
+	WebURL    string     `json:"web_url,omitempty"`
 }
 type mcpPostInput struct {
 	Channel  string `json:"channel"`
@@ -357,7 +359,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 			if e = rows.Scan(&id, &n); e != nil {
 				return nil, nil, e
 			}
-			out = append(out, map[string]string{"id": id, "name": n})
+			out = append(out, map[string]string{"id": id, "name": n, "web_url": webUIURL(a.publicBaseURL, "/channel/"+url.PathEscape(id))})
 		}
 		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()
 	})
@@ -374,7 +376,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		m := message{TS: ts, Channel: in.Channel, User: userID, Text: in.Text, ThreadTS: in.ThreadTS}
+		m := message{TS: ts, Channel: in.Channel, User: userID, Text: in.Text, ThreadTS: in.ThreadTS, WebURL: slackMessageWebUIURL(a.publicBaseURL, in.Channel, ts)}
 		a.broadcast("message", m)
 		return mcpServiceURLContent(a.publicBaseURL, m), m, nil
 	})
@@ -387,7 +389,9 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		if e == nil {
 			a.broadcast("reaction", in)
 		}
-		result := map[string]bool{"ok": e == nil}
+		var channel string
+		_ = a.db.QueryRow("SELECT channel FROM messages WHERE ts=?", in.Timestamp).Scan(&channel)
+		result := map[string]any{"ok": e == nil, "web_url": slackMessageWebUIURL(a.publicBaseURL, channel, in.Timestamp)}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "remove_reaction", Description: "Remove message reaction"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpReactionInput) (*mcp.CallToolResult, any, error) {
@@ -399,7 +403,9 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		if e == nil {
 			a.broadcast("reaction", in)
 		}
-		result := map[string]bool{"ok": e == nil}
+		var channel string
+		_ = a.db.QueryRow("SELECT channel FROM messages WHERE ts=?", in.Timestamp).Scan(&channel)
+		result := map[string]any{"ok": e == nil, "web_url": slackMessageWebUIURL(a.publicBaseURL, channel, in.Timestamp)}
 		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "search_messages", Description: "Search messages"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpSearchInput) (*mcp.CallToolResult, any, error) {
@@ -414,6 +420,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 			if e = rows.Scan(&m.TS, &m.Channel, &m.User, &m.Text, &m.ThreadTS); e != nil {
 				return nil, nil, e
 			}
+			m.WebURL = slackMessageWebUIURL(a.publicBaseURL, m.Channel, m.TS)
 			out = append(out, m)
 		}
 		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()

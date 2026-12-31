@@ -22,7 +22,7 @@ go run ./cmd/myjira -addr 127.0.0.1:8788 -web-dir "$WEB_DIR"
 
 既定では `127.0.0.1:8788` のみで待ち受けます。ブラウザで `http://localhost:8788` を開きます。初期プロジェクトは `DEMO` です。既定のSQLiteファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/myjira/myjira.db` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
 
-起動時に `tailscale service list --json` から `svc:myjira` のHostnameを取得し、REST APIのissue `self`とMCP結果に使います。Tailscale Service URLを固定する場合は `-public-base-url https://myjira.<tailnet-name>.ts.net` を指定できます。サービスを検出できない場合は、REST APIの`self`は相対URLになり、MCP結果にはサービスURLを付けません。
+起動時に `tailscale service list --json` から `svc:myjira` のHostnameを取得します。Tailscale Service URLを固定する場合は `-public-base-url https://myjira.<tailnet-name>.ts.net` を指定できます。REST APIのissue `self` はAPI endpoint、`web_url` はWeb UIで課題を開くURLです。MCPの課題検索・作成・更新・遷移・コメント結果は `web_url` を返し、API endpointは返しません。リンク先は `https://myjira.<tailnet-name>.ts.net/#/issue/DEMO-1` の形式です。サービスを検出できない場合は、URLは相対パスになります。
 
 ## APIとMCP
 

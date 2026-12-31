@@ -71,7 +71,7 @@ Jira風、Confluence風、Slack風のアプリは、[`agenttools/myjira/`](./age
 
 停止中のアプリを `start` または `enable` するとき、`restart` するとき、またはunit定義の変更を稼働中のサービスへ反映するときはWeb UIをビルドし、Goサーバーを `go install` します。Goバイナリは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/bin/`、SQLiteデータベースは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/<app>/<app>.db`、Web UI成果物は `${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/` に置きます。Web依存の `node_modules` がなければ `npm ci` も実行します。`enable` は今すぐ起動し、ユーザーマネージャーの次回起動時にも自動起動します。`disable` は停止して自動起動を解除します。
 
-myjira、myconfluence、myslackは起動時に `tailscale service list --json` から各Tailscale ServiceのHostnameを取得し、API/MCPが返すURLに使います。Tailscale Serviceが見つからない場合、APIの `self` は相対URLになり、Slackのworkspace URLとMCPのサービスURLは省略されます。個別のGoサーバーでは `-public-base-url` で上書きできます。
+myjira、myconfluence、myslackは起動時に `tailscale service list --json` から各Tailscale ServiceのHostnameを取得します。JiraとConfluence REST APIの `self` はAPI endpointを示し、各項目の `web_url` とMCPの項目URLはWeb UIの該当課題・ページを開きます。SlackのMCP結果には該当チャンネルまたはメッセージを開くWeb UI URLが含まれます。Tailscale Serviceが見つからない場合は相対URLになり、Slackのworkspace URLは省略されます。個別のGoサーバーでは `-public-base-url` で上書きできます。
 
 OS起動時、ログイン前から起動する場合は `loginctl enable-linger` を設定します。`logs` はjournalの末尾100行を表示して追従します。unitの状態やログはsystemdから直接確認できます。
 

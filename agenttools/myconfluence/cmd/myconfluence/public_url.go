@@ -92,6 +92,13 @@ func publicURL(baseURL, path string) string {
 	return baseURL + path
 }
 
+func webUIURL(baseURL, route string) string {
+	if !strings.HasPrefix(route, "/") {
+		route = "/" + route
+	}
+	return publicURL(baseURL, "/#"+route)
+}
+
 func mcpServiceURLContent(baseURL string, output any) *mcp.CallToolResult {
 	if baseURL == "" {
 		return nil
@@ -105,6 +112,6 @@ func mcpServiceURLContent(baseURL string, output any) *mcp.CallToolResult {
 		}
 		content = append(content, &mcp.TextContent{Text: string(encoded)})
 	}
-	content = append(content, &mcp.TextContent{Text: "Service URL: " + publicURL(baseURL, "/")})
+	content = append(content, &mcp.TextContent{Text: "Web UI URL: " + publicURL(baseURL, "/")})
 	return &mcp.CallToolResult{Content: content}
 }
