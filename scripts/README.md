@@ -6,10 +6,13 @@ myboxの起動スクリプト名の末尾は待ち受けポートを表します
 
 `show-myntfy-topic.sh`は、myboxでこのリポジトリを開いているときに実行し、保存済みのntfy topicを確認するためのスクリプトです。
 
+`manage-local-apps.sh`は、myjira・myconfluence・myslackのSQLiteデータベースを `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/<app>/<app>.db` に保存します。DBファイルはリポジトリ外に置かれ、サービスの停止・再起動後も保持されます。
+
 ## Index
 
 | パス | 役割 |
 | --- | --- |
+| [`manage-local-apps.sh`](./manage-local-apps.sh) | myjira・myconfluence・myslackをsystemd user serviceで管理。 |
 | [`reinstall-mybox.sh`](./reinstall-mybox.sh) | `git pull`、Web UIビルド、mybox再インストール。 |
 | [`start-or-restart-mybox1111.sh`](./start-or-restart-mybox1111.sh) | 1111番ポートのプライマリmyboxを起動・再起動。 |
 | [`start-or-restart-mybox1112.sh`](./start-or-restart-mybox1112.sh) | 1112番ポートのセカンダリmyboxを起動・再起動。 |

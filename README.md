@@ -69,7 +69,9 @@ Jira風、Confluence風、Slack風のアプリは、[`agenttools/myjira/`](./age
 
 スクリプトはユーザー用systemd unitを `~/.config/systemd/user/`（`XDG_CONFIG_HOME` 設定時は `$XDG_CONFIG_HOME/systemd/user/`）に生成し、`daemon-reload` します。実行にはsystemdのユーザーマネージャーが利用可能である必要があります。
 
-停止中のアプリを `start` または `enable` するとき、`restart` するとき、またはunit定義の変更を稼働中のサービスへ反映するときはWeb UIをビルドし、Goサーバーを `go install` します。Goバイナリは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/bin/`、Web UI成果物は `${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/` に置きます。Web依存の `node_modules` がなければ `npm ci` も実行します。`enable` は今すぐ起動し、ユーザーマネージャーの次回起動時にも自動起動します。`disable` は停止して自動起動を解除します。
+停止中のアプリを `start` または `enable` するとき、`restart` するとき、またはunit定義の変更を稼働中のサービスへ反映するときはWeb UIをビルドし、Goサーバーを `go install` します。Goバイナリは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/bin/`、SQLiteデータベースは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/<app>/<app>.db`、Web UI成果物は `${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/` に置きます。Web依存の `node_modules` がなければ `npm ci` も実行します。`enable` は今すぐ起動し、ユーザーマネージャーの次回起動時にも自動起動します。`disable` は停止して自動起動を解除します。
+
+myjira、myconfluence、myslackは起動時に `tailscale service list --json` から各Tailscale ServiceのHostnameを取得し、API/MCPが返すURLに使います。Tailscale Serviceが見つからない場合、APIの `self` は相対URLになり、Slackのworkspace URLとMCPのサービスURLは省略されます。個別のGoサーバーでは `-public-base-url` で上書きできます。
 
 OS起動時、ログイン前から起動する場合は `loginctl enable-linger` を設定します。`logs` はjournalの末尾100行を表示して追従します。unitの状態やログはsystemdから直接確認できます。
 
@@ -83,6 +85,19 @@ journalctl --user -u myaitoolbox-myjira.service -f
 | myjira | `http://localhost:8788` | `myaitoolbox-myjira.service` |
 | myconfluence | `http://localhost:8789` | `myaitoolbox-myconfluence.service` |
 | myslack | `http://localhost:8787` | `myaitoolbox-myslack.service` |
+
+## Tailscale Serve
+
+Tailscale Serveからmyboxとローカルアプリへ接続するため、サービス名とloopbackの転送先を次のように設定します。
+
+```bash
+sudo tailscale serve --service="svc:mybox" http://127.0.0.1:1111
+sudo tailscale serve --service="svc:myslack" http://127.0.0.1:8787
+sudo tailscale serve --service="svc:myjira" http://127.0.0.1:8788
+sudo tailscale serve --service="svc:myconfluence" http://127.0.0.1:8789
+```
+
+Tailscale Service URLは各サービスのHostnameから動的に解決するため、tailnet DNS名をこのリポジトリへ固定しません。
 
 ## Index
 

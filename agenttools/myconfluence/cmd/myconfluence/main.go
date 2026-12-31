@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +18,10 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type app struct{ db *sql.DB }
+type app struct {
+	db            *sql.DB
+	publicBaseURL string
+}
 type Page struct {
 	ID       int64  `json:"id"`
 	Space    string `json:"space"`
@@ -24,22 +29,34 @@ type Page struct {
 	Body     string `json:"body"`
 	ParentID int64  `json:"parentId"`
 	Updated  string `json:"updated"`
+	Self     string `json:"self,omitempty"`
 }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8789", "listen address")
-	path := flag.String("db", "myconfluence.db", "SQLite database")
+	path := flag.String("db", defaultDatabasePath("myconfluence"), "SQLite database")
 	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
+	publicBaseURL := flag.String("public-base-url", "", "public base URL override; defaults to Tailscale Service discovery")
 	flag.Parse()
+	if e := os.MkdirAll(filepath.Dir(*path), 0o700); e != nil {
+		log.Fatal(e)
+	}
 	db, e := sql.Open("sqlite", *path)
 	if e != nil {
 		log.Fatal(e)
 	}
 	defer db.Close()
+	resolvedPublicURL, e := resolvePublicBaseURL("svc:myconfluence", *publicBaseURL)
+	if e != nil {
+		if strings.TrimSpace(*publicBaseURL) != "" {
+			log.Fatal(e)
+		}
+		log.Printf("Tailscale service URL unavailable; page self links will be relative: %v", e)
+	}
 	if _, e = db.Exec(`PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS spaces(key TEXT PRIMARY KEY,name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS pages(id INTEGER PRIMARY KEY AUTOINCREMENT,space TEXT NOT NULL,title TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',parent_id INTEGER NOT NULL DEFAULT 0,updated TEXT NOT NULL,FOREIGN KEY(space) REFERENCES spaces(key)); CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY AUTOINCREMENT,page_id INTEGER NOT NULL,body TEXT NOT NULL,author TEXT NOT NULL,created TEXT NOT NULL,FOREIGN KEY(page_id) REFERENCES pages(id)); INSERT OR IGNORE INTO spaces VALUES('DEMO','Demo Space');`); e != nil {
 		log.Fatal(e)
 	}
-	a := &app{db}
+	a := &app{db: db, publicBaseURL: resolvedPublicURL}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/spaces", a.spaces)
 	mux.HandleFunc("/api/pages", a.pages)
@@ -50,6 +67,19 @@ func main() {
 	log.Printf("myconfluence listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }
+
+func defaultDatabasePath(service string) string {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(dataHome) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatalf("resolve default database path: %v", err)
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "myaitoolbox", "data", service, service+".db")
+}
+
 func respond(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -153,6 +183,7 @@ func (a *app) pages(w http.ResponseWriter, r *http.Request) {
 			respond(w, 500, map[string]string{"error": e.Error()})
 			return
 		}
+		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
 		out = append(out, p)
 	}
 	if e := rows.Err(); e != nil {
@@ -164,6 +195,9 @@ func (a *app) pages(w http.ResponseWriter, r *http.Request) {
 func (a *app) get(id int64) (Page, error) {
 	var p Page
 	e := a.db.QueryRow("SELECT id,space,title,body,parent_id,updated FROM pages WHERE id=?", id).Scan(&p.ID, &p.Space, &p.Title, &p.Body, &p.ParentID, &p.Updated)
+	if e == nil {
+		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
+	}
 	return p, e
 }
 func (a *app) page(w http.ResponseWriter, r *http.Request) {
@@ -274,6 +308,7 @@ func (a *app) search(w http.ResponseWriter, r *http.Request) {
 			respond(w, 500, map[string]string{"error": e.Error()})
 			return
 		}
+		p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
 		out = append(out, p)
 	}
 	if e := rows.Err(); e != nil {
@@ -298,9 +333,10 @@ func mcpHandler(a *app) http.Handler {
 			if e = rows.Scan(&p.ID, &p.Space, &p.Title, &p.Body, &p.ParentID, &p.Updated); e != nil {
 				return nil, nil, e
 			}
+			p.Self = publicURL(a.publicBaseURL, "/api/pages/"+strconv.FormatInt(p.ID, 10))
 			out = append(out, p)
 		}
-		return nil, out, rows.Err()
+		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_page", Description: "Get a page by numeric ID", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}, "required": []string{"id"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		ID int64 `json:"id"`
@@ -309,7 +345,7 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		return nil, p, nil
+		return mcpServiceURLContent(a.publicBaseURL, p), p, nil
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_page", Description: "Create a page in an existing space", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"space": map[string]any{"type": "string"}, "title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"space", "title"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Space string `json:"space"`
@@ -329,7 +365,7 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		p, e := a.get(id)
-		return nil, p, e
+		return mcpServiceURLContent(a.publicBaseURL, p), p, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_page", Description: "Update a page title and body", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}, "title": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"id", "title", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		ID    int64  `json:"id"`
@@ -349,7 +385,7 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, sql.ErrNoRows
 		}
 		p, e := a.get(in.ID)
-		return nil, p, e
+		return mcpServiceURLContent(a.publicBaseURL, p), p, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a comment to a page", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"page_id": map[string]any{"type": "integer"}, "body": map[string]any{"type": "string"}}, "required": []string{"page_id", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		PageID int64  `json:"page_id"`
@@ -366,7 +402,8 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		return nil, map[string]any{"id": id, "page_id": in.PageID, "body": in.Body, "author": "local-agent"}, nil
+		result := map[string]any{"id": id, "page_id": in.PageID, "body": in.Body, "author": "local-agent"}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 }

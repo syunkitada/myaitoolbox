@@ -5,7 +5,12 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT_PREFIX="myaitoolbox"
-BIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/bin"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+if [[ "$DATA_HOME" != /* ]]; then
+    DATA_HOME="$HOME/.local/share"
+fi
+DATA_DIR="$DATA_HOME/myaitoolbox/data"
+BIN_DIR="$DATA_HOME/myaitoolbox/bin"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps"
 SERVICES=(myjira myconfluence myslack)
 umask 077
@@ -26,17 +31,17 @@ configure_service() {
         myjira)
             SERVICE_DIR="$PROJECT_ROOT/agenttools/myjira"
             SERVICE_PORT=8788
-            SERVICE_DB="$SERVICE_DIR/myjira.db"
+            SERVICE_DB="$DATA_DIR/myjira/myjira.db"
             ;;
         myconfluence)
             SERVICE_DIR="$PROJECT_ROOT/agenttools/myconfluence"
             SERVICE_PORT=8789
-            SERVICE_DB="$SERVICE_DIR/myconfluence.db"
+            SERVICE_DB="$DATA_DIR/myconfluence/myconfluence.db"
             ;;
         myslack)
             SERVICE_DIR="$PROJECT_ROOT/agenttools/myslack"
             SERVICE_PORT=8787
-            SERVICE_DB="$SERVICE_DIR/myslack.db"
+            SERVICE_DB="$DATA_DIR/myslack/myslack.db"
             ;;
         *)
             echo "Unknown service: $service" >&2
@@ -97,6 +102,7 @@ Description=myaitoolbox $service local app
 Type=simple
 WorkingDirectory=$SERVICE_DIR
 ExecStart=$(systemd_quote "$SERVICE_BIN") -addr 127.0.0.1:$SERVICE_PORT -db $(systemd_quote "$SERVICE_DB") -web-dir $(systemd_quote "$SERVICE_WEB_DIR")
+UMask=0077
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=15
@@ -137,6 +143,7 @@ build_service() {
     local service="$1"
     configure_service "$service"
     mkdir -p "$BIN_DIR" "$(dirname "$SERVICE_WEB_DIR")"
+    install -d -m 700 "$(dirname "$SERVICE_DB")"
 
     echo "==> Building $service web UI in $SERVICE_WEB_DIR..."
     (

@@ -17,10 +17,12 @@ AI開発の連携実験向けConfluence風ローカルアプリです。Go単一
 WEB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/myaitoolbox/local-apps/myconfluence/web/dist"
 npm --prefix web install
 npm --prefix web run build -- --outDir "$WEB_DIR" --emptyOutDir
-go run ./cmd/myconfluence -addr 127.0.0.1:8789 -db myconfluence.db -web-dir "$WEB_DIR"
+go run ./cmd/myconfluence -addr 127.0.0.1:8789 -web-dir "$WEB_DIR"
 ```
 
-既定では `127.0.0.1:8789` のみで待ち受けます。ブラウザで `http://localhost:8789` を開きます。初期スペースは `DEMO` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
+既定では `127.0.0.1:8789` のみで待ち受けます。ブラウザで `http://localhost:8789` を開きます。初期スペースは `DEMO` です。既定のSQLiteファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/myconfluence/myconfluence.db` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
+
+起動時に `tailscale service list --json` から `svc:myconfluence` のHostnameを取得し、Page APIの`self`とMCP結果に使います。Tailscale Service URLを固定する場合は `-public-base-url https://myconfluence.<tailnet-name>.ts.net` を指定できます。サービスを検出できない場合は、`self`は相対URLになり、MCP結果にはサービスURLを付けません。
 
 ## APIとMCP
 

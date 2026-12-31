@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -16,24 +18,39 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type app struct{ db *sql.DB }
+type app struct {
+	db            *sql.DB
+	publicBaseURL string
+}
 type issue struct {
 	ID     int64          `json:"id"`
 	Key    string         `json:"key"`
 	Fields map[string]any `json:"fields"`
+	Self   string         `json:"self,omitempty"`
 }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8788", "listen address")
-	path := flag.String("db", "myjira.db", "SQLite database path")
+	path := flag.String("db", defaultDatabasePath("myjira"), "SQLite database path")
 	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
+	publicBaseURL := flag.String("public-base-url", "", "public base URL override; defaults to Tailscale Service discovery")
 	flag.Parse()
+	if err := os.MkdirAll(filepath.Dir(*path), 0o700); err != nil {
+		log.Fatal(err)
+	}
 	db, err := sql.Open("sqlite", *path)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	a := &app{db}
+	resolvedPublicURL, err := resolvePublicBaseURL("svc:myjira", *publicBaseURL)
+	if err != nil {
+		if strings.TrimSpace(*publicBaseURL) != "" {
+			log.Fatal(err)
+		}
+		log.Printf("Tailscale service URL unavailable; API self links will be relative: %v", err)
+	}
+	a := &app{db: db, publicBaseURL: resolvedPublicURL}
 	if _, err = db.Exec(`PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS projects(key TEXT PRIMARY KEY,name TEXT NOT NULL); CREATE TABLE IF NOT EXISTS issues(id INTEGER PRIMARY KEY AUTOINCREMENT,key TEXT UNIQUE,project_key TEXT NOT NULL,summary TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'To Do',assignee TEXT NOT NULL DEFAULT '',issue_type TEXT NOT NULL DEFAULT 'Task',priority TEXT NOT NULL DEFAULT 'Medium',labels TEXT NOT NULL DEFAULT '[]',due_date TEXT NOT NULL DEFAULT '',FOREIGN KEY(project_key) REFERENCES projects(key)); CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY AUTOINCREMENT,issue_key TEXT NOT NULL,body TEXT NOT NULL,author TEXT NOT NULL,created TEXT NOT NULL); CREATE TABLE IF NOT EXISTS links(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT NOT NULL,target TEXT NOT NULL,link_type TEXT NOT NULL); CREATE TABLE IF NOT EXISTS users(account_id TEXT PRIMARY KEY,display_name TEXT NOT NULL); INSERT OR IGNORE INTO users VALUES('local-agent','Local Agent'); INSERT OR IGNORE INTO projects VALUES('DEMO','Demo Project');`); err != nil {
 		log.Fatal(err)
 	}
@@ -51,6 +68,19 @@ func main() {
 	log.Printf("myjira listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, mux))
 }
+
+func defaultDatabasePath(service string) string {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(dataHome) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatalf("resolve default database path: %v", err)
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "myaitoolbox", "data", service, service+".db")
+}
+
 func write(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -125,7 +155,7 @@ func (a *app) issues(w http.ResponseWriter, r *http.Request) {
 	key := fmt.Sprintf("%s-%d", strings.ToUpper(pk), id)
 	_, _ = a.db.Exec("UPDATE issues SET key=? WHERE id=?", key, id)
 	i, _ := a.get(key)
-	write(w, 201, map[string]any{"id": fmt.Sprint(id), "key": key, "self": "/rest/api/3/issue/" + key, "fields": i.Fields})
+	write(w, 201, map[string]any{"id": fmt.Sprint(id), "key": key, "self": i.Self, "fields": i.Fields})
 }
 func text(v any) string { s, _ := v.(string); return s }
 func nested(m map[string]any, k, sub, def string) string {
@@ -151,6 +181,7 @@ func (a *app) get(k string) (issue, error) {
 	var ls []string
 	_ = json.Unmarshal([]byte(labels), &ls)
 	i.Fields = map[string]any{"project": map[string]string{"key": project}, "summary": summary, "description": desc, "status": map[string]string{"name": status}, "assignee": map[string]string{"accountId": assignee}, "issuetype": map[string]string{"name": typ}, "priority": map[string]string{"name": priority}, "labels": ls, "duedate": due}
+	i.Self = publicURL(a.publicBaseURL, "/rest/api/3/issue/"+i.Key)
 	return i, nil
 }
 
@@ -549,7 +580,8 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		return nil, map[string]any{"startAt": in.StartAt, "maxResults": len(out), "total": total, "issues": out}, nil
+		result := map[string]any{"startAt": in.StartAt, "maxResults": len(out), "total": total, "issues": out}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_issue", Description: "Create an issue in a project", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"project_key": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"}, "description": map[string]any{"type": "string"}}, "required": []string{"project_key", "summary"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
@@ -568,7 +600,7 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(key)
-		return nil, i, e
+		return mcpServiceURLContent(a.publicBaseURL, i), i, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_issue", Description: "Update issue fields or status", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "summary": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}, "assignee": map[string]any{"type": "string"}}, "required": []string{"key"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Key      string  `json:"key"`
@@ -590,7 +622,7 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(in.Key)
-		return nil, i, e
+		return mcpServiceURLContent(a.publicBaseURL, i), i, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "comment_issue", Description: "Add a comment to an issue", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "body": map[string]any{"type": "string"}}, "required": []string{"key", "body"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Key  string `json:"key"`
@@ -600,7 +632,8 @@ func mcpHandler(a *app) http.Handler {
 		if e != nil {
 			return nil, nil, e
 		}
-		return nil, map[string]any{"id": id, "body": in.Body, "issueKey": in.Key}, nil
+		result := map[string]any{"id": id, "body": in.Body, "issueKey": in.Key}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, nil
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "transition_issue", Description: "Move an issue to a workflow status", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"key": map[string]any{"type": "string"}, "status": map[string]any{"type": "string"}}, "required": []string{"key", "status"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
@@ -615,7 +648,7 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		i, e := a.get(in.Key)
-		return nil, i, e
+		return mcpServiceURLContent(a.publicBaseURL, i), i, e
 	})
 	mcp.AddTool(srv, &mcp.Tool{Name: "link_issues", Description: "Create a directional link between two issues", InputSchema: map[string]any{"type": "object", "properties": map[string]any{"source": map[string]any{"type": "string"}, "target": map[string]any{"type": "string"}, "type": map[string]any{"type": "string"}}, "required": []string{"source", "target", "type"}}}, func(_ context.Context, _ *mcp.CallToolRequest, in struct {
 		Source string `json:"source"`
@@ -629,7 +662,8 @@ func mcpHandler(a *app) http.Handler {
 			return nil, nil, e
 		}
 		_, e := a.db.Exec("INSERT INTO links(source,target,link_type) VALUES(?,?,?)", in.Source, in.Target, in.Type)
-		return nil, map[string]string{"source": in.Source, "target": in.Target, "type": in.Type}, e
+		result := map[string]string{"source": in.Source, "target": in.Target, "type": in.Type}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 }

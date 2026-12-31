@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -17,10 +19,11 @@ import (
 )
 
 type app struct {
-	db          *sql.DB
-	mu          sync.Mutex
-	clients     map[chan string]bool
-	mcpHandlers map[string]http.Handler
+	db            *sql.DB
+	publicBaseURL string
+	mu            sync.Mutex
+	clients       map[chan string]bool
+	mcpHandlers   map[string]http.Handler
 }
 type message struct {
 	TS        string     `json:"ts"`
@@ -50,15 +53,26 @@ type reaction struct {
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8787", "listen address")
-	dbPath := flag.String("db", "myslack.db", "SQLite database path")
+	dbPath := flag.String("db", defaultDatabasePath("myslack"), "SQLite database path")
 	webDir := flag.String("web-dir", "web/dist", "directory containing built web assets")
+	publicBaseURL := flag.String("public-base-url", "", "public base URL override; defaults to Tailscale Service discovery")
 	flag.Parse()
+	if e := os.MkdirAll(filepath.Dir(*dbPath), 0o700); e != nil {
+		log.Fatal(e)
+	}
 	db, e := sql.Open("sqlite", *dbPath)
 	if e != nil {
 		log.Fatal(e)
 	}
 	defer db.Close()
-	a := &app{db: db, clients: map[chan string]bool{}, mcpHandlers: map[string]http.Handler{}}
+	resolvedPublicURL, e := resolvePublicBaseURL("svc:myslack", *publicBaseURL)
+	if e != nil {
+		if strings.TrimSpace(*publicBaseURL) != "" {
+			log.Fatal(e)
+		}
+		log.Printf("Tailscale service URL unavailable; Slack workspace URL will be omitted: %v", e)
+	}
+	a := &app{db: db, publicBaseURL: resolvedPublicURL, clients: map[chan string]bool{}, mcpHandlers: map[string]http.Handler{}}
 	if e = a.init(); e != nil {
 		log.Fatal(e)
 	}
@@ -80,6 +94,19 @@ func main() {
 	log.Printf("myslack listening on %s", *addr)
 	log.Fatal(srv.ListenAndServe())
 }
+
+func defaultDatabasePath(service string) string {
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(dataHome) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			log.Fatalf("resolve default database path: %v", err)
+		}
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	return filepath.Join(dataHome, "myaitoolbox", "data", service, service+".db")
+}
+
 func (a *app) init() error {
 	_, e := a.db.Exec(`PRAGMA foreign_keys=ON; CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL,token TEXT NOT NULL UNIQUE); CREATE TABLE IF NOT EXISTS channels(id TEXT PRIMARY KEY,name TEXT NOT NULL,workspace TEXT NOT NULL); CREATE TABLE IF NOT EXISTS messages(ts TEXT PRIMARY KEY,channel TEXT NOT NULL,user TEXT NOT NULL,text TEXT NOT NULL,thread_ts TEXT NOT NULL DEFAULT ''); CREATE TABLE IF NOT EXISTS reactions(ts TEXT NOT NULL,name TEXT NOT NULL,user TEXT NOT NULL,PRIMARY KEY(ts,name,user)); CREATE TABLE IF NOT EXISTS workspaces(id TEXT PRIMARY KEY,name TEXT NOT NULL);`)
 	if e != nil {
@@ -104,7 +131,11 @@ func (a *app) auth(w http.ResponseWriter, r *http.Request) {
 		fail(w, "invalid_auth")
 		return
 	}
-	okJSON(w, map[string]any{"ok": true, "user_id": u, "team_id": "TLOCAL"})
+	response := map[string]any{"ok": true, "user_id": u, "team_id": "TLOCAL"}
+	if a.publicBaseURL != "" {
+		response["url"] = publicURL(a.publicBaseURL, "/")
+	}
+	okJSON(w, response)
 }
 func (a *app) users(w http.ResponseWriter, r *http.Request) {
 	rows, e := a.db.Query("SELECT id,name FROM users ORDER BY name")
@@ -328,7 +359,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 			}
 			out = append(out, map[string]string{"id": id, "name": n})
 		}
-		return nil, out, rows.Err()
+		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "post_message", Description: "Post a message or thread reply"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpPostInput) (*mcp.CallToolResult, any, error) {
 
@@ -345,7 +376,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		}
 		m := message{TS: ts, Channel: in.Channel, User: userID, Text: in.Text, ThreadTS: in.ThreadTS}
 		a.broadcast("message", m)
-		return nil, m, nil
+		return mcpServiceURLContent(a.publicBaseURL, m), m, nil
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "add_reaction", Description: "Add message reaction"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpReactionInput) (*mcp.CallToolResult, any, error) {
 
@@ -356,7 +387,8 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		if e == nil {
 			a.broadcast("reaction", in)
 		}
-		return nil, map[string]bool{"ok": e == nil}, e
+		result := map[string]bool{"ok": e == nil}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "remove_reaction", Description: "Remove message reaction"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpReactionInput) (*mcp.CallToolResult, any, error) {
 
@@ -367,7 +399,8 @@ func (a *app) mcpHandler(userID string) http.Handler {
 		if e == nil {
 			a.broadcast("reaction", in)
 		}
-		return nil, map[string]bool{"ok": e == nil}, e
+		result := map[string]bool{"ok": e == nil}
+		return mcpServiceURLContent(a.publicBaseURL, result), result, e
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "search_messages", Description: "Search messages"}, func(_ context.Context, _ *mcp.CallToolRequest, in mcpSearchInput) (*mcp.CallToolResult, any, error) {
 		rows, e := a.db.Query("SELECT ts,channel,user,text,thread_ts FROM messages WHERE text LIKE ? ORDER BY ts DESC", "%"+in.Query+"%")
@@ -383,7 +416,7 @@ func (a *app) mcpHandler(userID string) http.Handler {
 			}
 			out = append(out, m)
 		}
-		return nil, out, rows.Err()
+		return mcpServiceURLContent(a.publicBaseURL, out), out, rows.Err()
 	})
 	return mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 }
