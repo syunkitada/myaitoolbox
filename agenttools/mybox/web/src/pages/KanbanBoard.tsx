@@ -525,8 +525,10 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     }
   })
   const [tasks, setTasks] = useState<Task[]>([])
+  const taskLoadSequenceRef = useRef(0)
   const [globalHerdrOverviews, setGlobalHerdrOverviews] = useState<Record<string, HerdrOverview>>({})
   const [error, setError] = useState<string | null>(null)
+  const [taskListError, setTaskListError] = useState<string | null>(null)
   const [archivingAllDone, setArchivingAllDone] = useState(false)
   const [newTaskOpen, setNewTaskOpen] = useState(false)
   const [taskMarkdown, setTaskMarkdown] = useState<{ task: Task; content: string } | null>(null)
@@ -552,6 +554,17 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
       ).sort(),
     [tasks],
   )
+  const globalProjectsRef = useRef(globalProjects)
+  globalProjectsRef.current = globalProjects
+  const globalProjectsKey = JSON.stringify(globalProjects)
+  const taskChatMetadataEntries = tasks.flatMap((task) => {
+    if (task.archived) return []
+    const project = task.project || currentProject
+    return project ? [{ task, project, taskKey: `${project}/${task.id}` }] : []
+  })
+  const taskChatMetadataEntriesRef = useRef(taskChatMetadataEntries)
+  taskChatMetadataEntriesRef.current = taskChatMetadataEntries
+  const taskChatMetadataKey = taskChatMetadataEntries.map(({ taskKey }) => taskKey).sort().join('\0')
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
 
@@ -582,13 +595,19 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     return request
   }, [])
 
-  const load = useCallback(async (): Promise<{ ok: true } | { ok: false; message: string }> => {
+  const load = useCallback(async ({ silent = false }: { silent?: boolean } = {}): Promise<{ ok: true } | { ok: false; message: string }> => {
+    const sequence = ++taskLoadSequenceRef.current
     try {
-      setTasks(await api.listTasks({}))
+      const nextTasks = await api.listTasks({})
+      if (sequence === taskLoadSequenceRef.current) {
+        setTasks(nextTasks)
+        setTaskListError(null)
+      }
       return { ok: true }
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
-      setError(message)
+      if (sequence !== taskLoadSequenceRef.current) return { ok: true }
+      if (!silent) setTaskListError(message)
       return { ok: false, message }
     }
   }, [])
@@ -598,8 +617,33 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   useEffect(() => {
     setTasks([])
     setError(null)
+    setTaskListError(null)
     load()
   }, [load, currentProject])
+
+  useEffect(() => {
+    let cancelled = false
+    let refreshing = false
+    const refreshTasks = async () => {
+      if (cancelled || document.hidden || refreshing) return
+      refreshing = true
+      try {
+        await load({ silent: true })
+      } finally {
+        refreshing = false
+      }
+    }
+    const interval = window.setInterval(() => void refreshTasks(), 5000)
+    const onVisible = () => {
+      if (!document.hidden) void refreshTasks()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [currentProject, load])
 
   useEffect(() => {
     if (!isGlobal) {
@@ -610,7 +654,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     let cancelled = false
     const refresh = async () => {
       const entries = await Promise.all(
-        globalProjects.map(async (project) => {
+        globalProjectsRef.current.map(async (project) => {
           try {
             return [project, await api.getHerdrOverview(project)] as const
           } catch {
@@ -637,15 +681,16 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
       window.clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [globalProjects, isGlobal])
+  }, [globalProjectsKey, isGlobal])
 
   useEffect(() => {
     let cancelled = false
     let metadataRetrying = false
+    let metadataRefreshing = false
     let metadataRetryInterval: number | undefined
     let pendingMetadata: Array<{ task: Task; project: string; taskKey: string }> = []
     const retryFailedMetadata = async () => {
-      if (cancelled || document.hidden || metadataRetrying || pendingMetadata.length === 0) return
+      if (cancelled || document.hidden || metadataRetrying || metadataRefreshing || pendingMetadata.length === 0) return
       metadataRetrying = true
       try {
         const results = await Promise.all(pendingMetadata.map(async (entry) => {
@@ -659,53 +704,78 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
         }))
         if (cancelled) return
         pendingMetadata = results.filter((result) => result.retry).map((result) => result.entry)
-        const foundSessions = results.flatMap(({ entry, sessionId }) => sessionId ? [[entry.taskKey, sessionId] as const] : [])
-        if (foundSessions.length > 0) {
-          setTaskChatSessionIds((current) => ({ ...current, ...Object.fromEntries(foundSessions) }))
-        }
+        const resolvedEntries = results.filter((result) => !result.retry)
+        setTaskChatSessionIds((current) => {
+          const next = { ...current }
+          for (const { entry, sessionId } of resolvedEntries) {
+            if (sessionId) next[entry.taskKey] = sessionId
+            else delete next[entry.taskKey]
+          }
+          const keys = Object.keys(next)
+          return keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key]) ? current : next
+        })
         if (pendingMetadata.length === 0) {
           if (metadataRetryInterval !== undefined) window.clearInterval(metadataRetryInterval)
           metadataRetryInterval = undefined
-          document.removeEventListener('visibilitychange', onVisible)
         }
       } finally {
         metadataRetrying = false
       }
     }
-    const onVisible = () => {
-      if (!document.hidden) void retryFailedMetadata()
-    }
     const resolveTaskChatSessions = async () => {
-      setTaskChatSessionIds({})
-      setTaskChatStatuses({})
-      const entries = await Promise.all(tasks.filter((task) => !task.archived).map(async (task) => {
-        const project = task.project || currentProject
-        if (!project) return null
-        const taskKey = `${project}/${task.id}`
-        try {
-          const metadata = await readTaskMetadata(task, project)
-          const sessionId = codexSessionIdFromTaskMetadata(JSON.stringify(metadata))
-          return sessionId ? [taskKey, sessionId] as const : null
-        } catch (error) {
-          if (isRetryableTaskMetadataError(error)) pendingMetadata.push({ task, project, taskKey })
-          return null
+      if (cancelled || metadataRefreshing || metadataRetrying) return
+      metadataRefreshing = true
+      const metadataEntries = taskChatMetadataEntriesRef.current
+      try {
+        const results = await Promise.all(metadataEntries.map(async (entry) => {
+          try {
+            const metadata = await readTaskMetadata(entry.task, entry.project)
+            return { entry, sessionId: codexSessionIdFromTaskMetadata(JSON.stringify(metadata)), retry: false }
+          } catch (error) {
+            return { entry, sessionId: undefined, retry: isRetryableTaskMetadataError(error) }
+          }
+        }))
+        if (cancelled) return
+        pendingMetadata = results.filter((result) => result.retry).map((result) => result.entry)
+        const activeTaskKeys = new Set(metadataEntries.map(({ taskKey }) => taskKey))
+        setTaskChatSessionIds((current) => {
+          const next = Object.fromEntries(Object.entries(current).filter(([taskKey]) => activeTaskKeys.has(taskKey)))
+          for (const { entry, sessionId, retry } of results) {
+            if (retry) continue
+            if (sessionId) next[entry.taskKey] = sessionId
+            else delete next[entry.taskKey]
+          }
+          const keys = Object.keys(next)
+          return keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key]) ? current : next
+        })
+        if (pendingMetadata.length > 0) {
+          if (metadataRetryInterval === undefined) {
+            metadataRetryInterval = window.setInterval(() => void retryFailedMetadata(), 5000)
+          }
+        } else if (metadataRetryInterval !== undefined) {
+          window.clearInterval(metadataRetryInterval)
+          metadataRetryInterval = undefined
         }
-      }))
-      if (cancelled) return
-      setTaskChatSessionIds(Object.fromEntries(entries.filter((entry): entry is readonly [string, string] => entry !== null)))
-      if (pendingMetadata.length > 0) {
-        metadataRetryInterval = window.setInterval(() => void retryFailedMetadata(), 5000)
-        document.addEventListener('visibilitychange', onVisible)
+      } finally {
+        metadataRefreshing = false
       }
+    }
+    const onVisible = () => {
+      if (!document.hidden) void resolveTaskChatSessions()
     }
 
     void resolveTaskChatSessions()
+    const metadataRefreshInterval = window.setInterval(() => {
+      if (!document.hidden) void resolveTaskChatSessions()
+    }, 30000)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       cancelled = true
+      window.clearInterval(metadataRefreshInterval)
       if (metadataRetryInterval !== undefined) window.clearInterval(metadataRetryInterval)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [currentProject, readTaskMetadata, tasks])
+  }, [currentProject, readTaskMetadata, taskChatMetadataKey])
 
   useEffect(() => {
     let cancelled = false
@@ -988,9 +1058,9 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           )}
         </div>
       </div>
-      {error && (
+      {(error ?? taskListError) && (
         <div className="error-banner my-2 flex items-center justify-between rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-          {error}
+          {error ?? taskListError}
         </div>
       )}
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
