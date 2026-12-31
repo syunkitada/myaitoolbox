@@ -25,29 +25,40 @@ AIエージェント向けのツール、Go製のMCP実装、個人ワークス�
 
 myboxを運用するには、次の実行環境・ツールを用意します。
 
-- `tmux`: myboxの常駐プロセスを動かすために使います。
 - `herdr`: myboxのAIエージェント連携で使います。
 - AIエージェント: `opencode`、`codex`、`antigravity`など。
+- Bash、`nohup`、`ps`、`pgrep`: myboxのバックグラウンド起動と再起動に使います。
 
 ### 初回セットアップ
 
-サーバーの `tmux` セッション上で、更新・インストールとmyboxの起動を順に実行します。
+サーバー上のユーザーシェルで、更新・インストールとmyboxの起動を順に実行します。
 
 ```bash
-# tmux上で実行
-./scripts/reinstall-mybox.sh
-./scripts/start-or-restart-mybox1111.sh
+./scripts/mybox-reinstall.sh
+./scripts/mybox-start-or-restart-1111.sh
 ```
 
-起動スクリプト名の末尾は待ち受けポートを表します。通常は `1111` をプライマリとして使い、`1112` や `1113` は障害時にプライマリを復旧するためのセカンダリとして用意できます。セカンダリを常時起動しておく必要はありません。
+起動スクリプト名の末尾は待ち受けポートを表します。通常は `1111` をプライマリとして使い、`1112` は障害時にプライマリを復旧するためのセカンダリとして用意できます。セカンダリを常時起動しておく必要はありません。
 
 ### 更新・再起動
 
-起動後の更新・再インストールは、myboxでこのリポジトリをプロジェクトとして開き、Web UIのターミナルから `./scripts/reinstall-mybox.sh` を実行できます。ブラウザだけで `git pull`、Web UIのビルド、myboxの再インストールまで行えます。
+起動後の更新・再インストールは、myboxでこのリポジトリをプロジェクトとして開き、Web UIのターミナルから `./scripts/mybox-reinstall.sh` を実行できます。ブラウザだけで `git pull`、Web UIのビルド、myboxの再インストールまで行えます。
 
-起動用スクリプトはmyboxを常駐させるため、初回起動時と同様に `tmux` 上で実行します。herdr内では起動しないでください。
+起動・再起動の要求は `nohup` で独立した管理プロセスに渡してから現在のmyboxを停止します。Web UIターミナルから同じmyboxを再起動しても、ターミナル切断で再起動処理が止まりません。myboxが終了すると監視プロセスが1秒後に再起動します。tmuxやsystemd user managerは必要ありません。
 
-起動後にWeb UIのターミナルから `./scripts/start-or-restart-mybox1111.sh` を実行すると、稼働中のmyboxを停止して、`tmux` 上の監視ループによる自動リスタートを行えます。更新したバイナリを反映するときも、この手順を使います。
+起動後の更新・再インストール後に `./scripts/mybox-start-or-restart-1111.sh` を実行すると、再起動処理を依頼してすぐターミナルに戻ります。処理状況は共通ヘルパーで確認できます。
+
+```bash
+./scripts/mybox-manage.sh 1111 status
+./scripts/mybox-manage.sh 1111 stop
+./scripts/mybox-manage.sh 1111 logs
+```
+
+PIDとログは `${XDG_STATE_HOME:-$HOME/.local/state}/myaitoolbox/mybox/` に保存します。OS再起動後の自動起動は設定しないため、再起動後は起動スクリプトをもう一度実行してください。
+
+```bash
+tail -f "${XDG_STATE_HOME:-$HOME/.local/state}/myaitoolbox/mybox/mybox-1111.log"
+```
 
 ## ローカルアプリ
 
@@ -107,6 +118,6 @@ Tailscale Service URLは各サービスのHostnameから動的に解決するた
 | [`agenttools/`](./agenttools/) | MCPサーバやAIエージェントと連携するツール群。 |
 | [`docs/`](./docs/) | Goプロジェクトで共有する設計・構成・技術スタックの参考資料。 |
 | [`inbox/`](./inbox/) | 作業中の検証環境、提案、メモ。READMEは必須ではない領域。 |
-| [`scripts/`](./scripts/) | mybox、myjira、myconfluence、myslack、Tailscale、myntfyの運用補助スクリプト。 |
+| [`scripts/`](./scripts/) | mybox、myjira、myconfluence、myslack、myntfyの運用補助スクリプト。 |
 | [`.gitignore`](./.gitignore) | リポジトリ共通の除外設定。 |
 | [`README.md`](./README.md) | リポジトリ全体の入口。本文書。 |
