@@ -43,8 +43,11 @@ interface CodexSidebarState {
   active: CodexActiveSession[]
   pending: CodexActiveSession[]
   acknowledged: CodexActiveSession[]
+  deletedSessionKeys: string[]
   lastPolledAt: number
 }
+
+const CODEX_DELETED_SESSION_KEY_LIMIT = 2048
 
 interface CodexSidebarSession extends CodexActiveSession {
   unconfirmed: boolean
@@ -70,17 +73,39 @@ function parseCodexSidebarSessions(value: unknown): CodexActiveSession[] {
   })
 }
 
-function loadCodexSidebarState(): CodexSidebarState {
+function parseCodexSidebarState(value: unknown): CodexSidebarState {
+  const record = value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+  const deletedSessionKeys = Array.isArray(record.deletedSessionKeys)
+    ? record.deletedSessionKeys.filter((key): key is string => typeof key === 'string')
+    : []
+  return {
+    active: parseCodexSidebarSessions(record.active),
+    pending: parseCodexSidebarSessions(record.pending),
+    acknowledged: parseCodexSidebarSessions(record.acknowledged),
+    deletedSessionKeys: [...new Set(deletedSessionKeys)].slice(-CODEX_DELETED_SESSION_KEY_LIMIT),
+    lastPolledAt: typeof record.lastPolledAt === 'number' ? record.lastPolledAt : 0,
+  }
+}
+
+function readCodexSidebarState(): CodexSidebarState | null {
   try {
-    const value = JSON.parse(window.localStorage.getItem(CODEX_SIDEBAR_STATE_KEY) ?? 'null') as Record<string, unknown> | null
-    return {
-      active: parseCodexSidebarSessions(value?.active),
-      pending: parseCodexSidebarSessions(value?.pending),
-      acknowledged: parseCodexSidebarSessions(value?.acknowledged),
-      lastPolledAt: typeof value?.lastPolledAt === 'number' ? value.lastPolledAt : 0,
-    }
+    const raw = window.localStorage.getItem(CODEX_SIDEBAR_STATE_KEY)
+    if (!raw) return null
+    return parseCodexSidebarState(JSON.parse(raw) as unknown)
   } catch {
-    return { active: [], pending: [], acknowledged: [], lastPolledAt: 0 }
+    return null
+  }
+}
+
+function loadCodexSidebarState(): CodexSidebarState {
+  return readCodexSidebarState() ?? {
+    active: [],
+    pending: [],
+    acknowledged: [],
+    deletedSessionKeys: [],
+    lastPolledAt: 0,
   }
 }
 
@@ -141,14 +166,32 @@ function useActiveCodexSessions(projects: string[]): {
     return stale ? sidebarState.active.map(codexSessionKey) : []
   })
   const sidebarStateRef = useRef(sidebarState)
-  const deletedSessionKeysRef = useRef(new Set<string>())
+  const deletedSessionKeysRef = useRef(new Set(sidebarState.deletedSessionKeys))
   const projectKey = projects.join('\0')
 
   const updateSidebarState = useCallback((update: (current: CodexSidebarState) => CodexSidebarState) => {
-    const next = update(sidebarStateRef.current)
+    const current = readCodexSidebarState() ?? sidebarStateRef.current
+    const next = update(current)
     sidebarStateRef.current = next
+    deletedSessionKeysRef.current = new Set(next.deletedSessionKeys)
     setSidebarState(next)
     persistCodexSidebarState(next)
+  }, [])
+
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== CODEX_SIDEBAR_STATE_KEY && event.key !== null) return
+      const next = loadCodexSidebarState()
+      sidebarStateRef.current = next
+      deletedSessionKeysRef.current = new Set(next.deletedSessionKeys)
+      setSidebarState(next)
+      const isStale = next.active.length > 0
+        && (next.lastPolledAt === 0
+          || Date.now() / 1000 - next.lastPolledAt > CODEX_SESSIONS_REFRESH_INTERVAL_MS / 1000)
+      setStaleSessionKeys(isStale ? next.active.map(codexSessionKey) : [])
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
   }, [])
 
   const acknowledge = useCallback((project: string, threadId: string) => {
@@ -175,6 +218,7 @@ function useActiveCodexSessions(projects: string[]): {
       setStaleSessionKeys((current) => current.filter((key) => !deletedKeys.has(key)))
       updateSidebarState((current) => ({
         ...current,
+        deletedSessionKeys: [...new Set([...current.deletedSessionKeys, ...deletedKeys])].slice(-CODEX_DELETED_SESSION_KEY_LIMIT),
         active: current.active.filter((session) => !deletedKeys.has(codexSessionKey(session))),
         pending: current.pending.filter((session) => !deletedKeys.has(codexSessionKey(session))),
         acknowledged: current.acknowledged.filter((session) => !deletedKeys.has(codexSessionKey(session))),
@@ -200,24 +244,28 @@ function useActiveCodexSessions(projects: string[]): {
         const since = Math.max(0, (current.lastPolledAt || requestStartedAt) - 2)
         const result = await api.listActiveCodexSessions(since)
         if (cancelled) return
-        const sessions = result.sessions.filter(({ project, thread }) =>
-          !deletedSessionKeysRef.current.has(`${project}\0${thread.thread_id}`),
-        )
-        const active = sessions.filter(({ thread }) => isActiveCodexSession(thread.status))
-        const activeKeys = new Set(active.map(codexSessionKey))
-        const returnedKeys = new Set(sessions.map(codexSessionKey))
+        const returnedKeys = new Set(result.sessions.map(codexSessionKey))
         const staleKeys = result.truncated
           ? sidebarStateRef.current.active
             .map(codexSessionKey)
-            .filter((key) => !returnedKeys.has(key))
+            .filter((key) => !deletedSessionKeysRef.current.has(key) && !returnedKeys.has(key))
           : []
         setStaleSessionKeys(staleKeys)
-        const terminal = sessions.filter(({ thread }) => !isActiveCodexSession(thread.status))
-        const terminalKeys = new Set(terminal.map(codexSessionKey))
         updateSidebarState((current) => {
-          const previousActiveByKey = new Map(current.active.map((session) => [codexSessionKey(session), session]))
-          const pendingByKey = new Map(current.pending.map((session) => [codexSessionKey(session), session]))
-          const acknowledgedByKey = new Map(current.acknowledged.map((session) => [codexSessionKey(session), session]))
+          const deletedKeys = new Set(current.deletedSessionKeys)
+          const sessions = result.sessions.filter((session) => !deletedKeys.has(codexSessionKey(session)))
+          const active = sessions.filter(({ thread }) => isActiveCodexSession(thread.status))
+          const activeKeys = new Set(active.map(codexSessionKey))
+          const terminal = sessions.filter(({ thread }) => !isActiveCodexSession(thread.status))
+          const terminalKeys = new Set(terminal.map(codexSessionKey))
+          const previousActive = current.active.filter((session) => !deletedKeys.has(codexSessionKey(session)))
+          const previousActiveByKey = new Map(previousActive.map((session) => [codexSessionKey(session), session]))
+          const pendingByKey = new Map(current.pending
+            .filter((session) => !deletedKeys.has(codexSessionKey(session)))
+            .map((session) => [codexSessionKey(session), session]))
+          const acknowledgedByKey = new Map(current.acknowledged
+            .filter((session) => !deletedKeys.has(codexSessionKey(session)))
+            .map((session) => [codexSessionKey(session), session]))
 
           active.forEach((session) => {
             const key = codexSessionKey(session)
@@ -233,7 +281,7 @@ function useActiveCodexSessions(projects: string[]): {
             }
           })
           if (!result.truncated) {
-            current.active.forEach((session) => {
+            previousActive.forEach((session) => {
               const key = codexSessionKey(session)
               if (!activeKeys.has(key) && !terminalKeys.has(key) && !acknowledgedByKey.has(key)) {
                 pendingByKey.set(key, {
@@ -254,6 +302,7 @@ function useActiveCodexSessions(projects: string[]): {
             active: uniqueActive,
             pending: [...pendingByKey.values()],
             acknowledged: recentAcknowledgements,
+            deletedSessionKeys: current.deletedSessionKeys,
             lastPolledAt: requestStartedAt,
           }
         })

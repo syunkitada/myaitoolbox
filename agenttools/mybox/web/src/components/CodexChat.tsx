@@ -1272,6 +1272,7 @@ export function CodexChat({
   const collaborationModeRef = useRef<string | null>(null)
   const planImplementationPendingRef = useRef<string | null>(null)
   const pendingInitialPromptRef = useRef<PendingInitialPrompt | null>(null)
+  const pendingPromptRequestRef = useRef<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const scrollToBottomRef = useRef(true)
   const scrollAnchorRef = useRef<{ height: number; top: number } | null>(null)
@@ -1439,6 +1440,7 @@ export function CodexChat({
   }, [historyLoading, project, selectedThread])
 
   const removeDeletedThread = useCallback((threadId: string) => {
+    dispatchCodexSessionsDeleted(project, [threadId])
     setThreads((current) => current.filter((thread) => thread.thread_id !== threadId))
     if (activeThreadIdRef.current !== threadId) {
       void loadThreads(true)
@@ -1466,7 +1468,7 @@ export function CodexChat({
     setPendingRequests([])
     onThreadSelected?.(null)
     void loadThreads(true)
-  }, [clearAsyncQuestionReplies, loadThreads, onThreadSelected])
+  }, [clearAsyncQuestionReplies, loadThreads, onThreadSelected, project])
 
   useEffect(() => {
     void loadThreads()
@@ -1543,7 +1545,8 @@ export function CodexChat({
     const openSequence = ++openSequenceRef.current
     handledRequestedThreadRef.current = thread.thread_id
     activeThreadIdRef.current = thread.thread_id
-    onThreadSelected?.(thread.thread_id)
+    pendingPromptRequestRef.current = null
+    setSending(false)
     socketRef.current?.close()
     socketRef.current = null
     setCommandPaletteOpen(false)
@@ -1604,7 +1607,8 @@ export function CodexChat({
       if (openSequenceRef.current !== openSequence) return
       const loadedTurns = history.turns.map((turn) => record(turn) as CodexTurn)
       if (!automaticReconnect || loadedTurns.length > 0) threadHasTurnsRef.current = loadedTurns.length > 0
-      if (!automaticReconnect || loadedTurns.length > 0) onThreadSelected?.(thread.thread_id)
+      if (loadedTurns.length > 0) onThreadSelected?.(thread.thread_id)
+      else if (requestedThreadId === thread.thread_id) onThreadSelected?.(null)
       setSelectedThread(history.thread)
       if (!automaticReconnect || loadedTurns.length > 0) {
         turnsRef.current = loadedTurns
@@ -1656,9 +1660,11 @@ export function CodexChat({
       clearAsyncQuestionReplies()
       const pendingInitialPrompt = pendingInitialPromptRef.current
       if (pendingInitialPrompt?.threadId === thread.thread_id) pendingInitialPrompt.inFlight = false
+      pendingPromptRequestRef.current = null
       setConnected(false)
       setSocketConnecting(false)
       setControlBusy(false)
+      setSending(false)
       if (event?.code === 4001 && event.reason === 'external_handoff') {
         connectionRejected = true
         setCodexSessionDelegated(project, thread.thread_id, true)
@@ -1677,9 +1683,11 @@ export function CodexChat({
       clearAsyncQuestionReplies()
       const pendingInitialPrompt = pendingInitialPromptRef.current
       if (pendingInitialPrompt?.threadId === thread.thread_id) pendingInitialPrompt.inFlight = false
+      pendingPromptRequestRef.current = null
       setConnected(false)
       setSocketConnecting(false)
       setControlBusy(false)
+      setSending(false)
       if (!connectionRejected) setError('Codexとの接続に失敗しました。myboxサーバーとapp-serverを確認して再接続してください。')
     }
     socket.onmessage = (event) => {
@@ -1720,6 +1728,10 @@ export function CodexChat({
         }
       } else if (message.type === 'error') {
         const requestId = string(message.request_id)
+        if (requestId && pendingPromptRequestRef.current === requestId) {
+          pendingPromptRequestRef.current = null
+          setSending(false)
+        }
         if (requestId) resolveAsyncQuestionReply(requestId, false)
         const messageError = string(message.error) || 'Codexとの接続でエラーが発生しました。'
         const isModelListRequest = Boolean(requestId) && modelListRequestRef.current === requestId
@@ -1804,6 +1816,10 @@ export function CodexChat({
         }
       } else if (message.type === 'prompt_started') {
         const requestId = string(message.request_id)
+        if (requestId && pendingPromptRequestRef.current === requestId) {
+          pendingPromptRequestRef.current = null
+          setSending(false)
+        }
         if (requestId) resolveAsyncQuestionReply(requestId, true)
         if (planImplementationPendingRef.current === 'prompt') {
           planImplementationPendingRef.current = null
@@ -1990,7 +2006,7 @@ export function CodexChat({
         })
       }
     }
-  }, [clearAsyncQuestionReplies, codexNotificationsEnabled, loadThreads, onThreadSelected, project, removeDeletedThread, resolveAsyncQuestionReply, selectedThread?.title])
+  }, [clearAsyncQuestionReplies, codexNotificationsEnabled, loadThreads, onThreadSelected, project, removeDeletedThread, requestedThreadId, resolveAsyncQuestionReply, selectedThread?.title])
 
   useEffect(() => {
     if (!requestedThreadId) {
@@ -2067,13 +2083,19 @@ export function CodexChat({
   const sendText = useCallback((text: string, clearDraft: boolean): boolean => {
     const message = text.trim()
     const socket = socketRef.current
-    const payload: { type: string; text: string; images?: string[]; cwd?: string } = { type: 'prompt', text: message }
+    const requestId = `prompt-${activeThreadIdRef.current ?? 'thread'}-${++controlRequestSequenceRef.current}`
+    const payload: { type: string; text: string; images?: string[]; cwd?: string; request_id: string } = {
+      type: 'prompt',
+      text: message,
+      request_id: requestId,
+    }
     if (imageAttachments.length > 0) payload.images = imageAttachments.map(({ data }) => data)
     if (workingDirectoryOverride) payload.cwd = workingDirectory
     const messageBytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
     if (messageBytes > CODEX_IMAGE_MESSAGE_LIMIT_BYTES) return false
     if ((!message && imageAttachments.length === 0) || !socket || socket.readyState !== WebSocket.OPEN || sending) return false
     setSending(true)
+    pendingPromptRequestRef.current = requestId
     setError(null)
     setPlanPromptTurnId(null)
     promptHistoryNavigationRef.current = null
@@ -2082,13 +2104,19 @@ export function CodexChat({
       pendingInitialPromptRef.current = null
       setInitialPromptRetryThreadId(null)
     }
-    socket.send(JSON.stringify(payload))
+    try {
+      socket.send(JSON.stringify(payload))
+    } catch (sendError) {
+      pendingPromptRequestRef.current = null
+      setSending(false)
+      setError(sendError instanceof Error ? sendError.message : String(sendError))
+      return false
+    }
     if (clearDraft) {
       setDraft('')
       setImageAttachments([])
       requestAnimationFrame(() => composerRef.current?.focus())
     }
-    window.setTimeout(() => setSending(false), 500)
     return true
   }, [imageAttachments, sending, workingDirectory, workingDirectoryOverride])
 
@@ -2381,7 +2409,6 @@ export function CodexChat({
     try {
       await api.deleteCodexThread(thread.thread_id, project)
       clearCodexThreadStorage(project, thread.thread_id)
-      dispatchCodexSessionsDeleted(project, [thread.thread_id])
       removeDeletedThread(thread.thread_id)
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : String(deleteError))

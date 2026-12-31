@@ -187,7 +187,7 @@ describe('AgentSidebar', () => {
     expect(screen.getByRole('button', { name: 'Start agent' })).toBeInTheDocument()
   })
 
-  it('keeps a newly created conversation selected when the URL restores an older thread', async () => {
+  it('keeps a newly created empty conversation selected without persisting its ID when restoring an older thread', async () => {
     const oldThread = {
       thread_id: 'old-thread',
       title: 'Previous conversation',
@@ -224,10 +224,10 @@ describe('AgentSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: '新しいCodex会話' }))
 
     await waitFor(() => expect(api.createCodexThread).toHaveBeenCalledWith('demo'))
-    await waitFor(() => expect(onCodexThreadIdChange).toHaveBeenLastCalledWith('new-thread'))
     expect(screen.getByTestId('route-search')).toBeEmptyDOMElement()
     expect(await screen.findByTestId('codex-session-new-thread')).toHaveAttribute('aria-current', 'true')
-    await waitFor(() => expect(onCodexThreadIdChange).toHaveBeenLastCalledWith('new-thread'))
+    expect(onCodexThreadIdChange).toHaveBeenCalledWith(null)
+    expect(onCodexThreadIdChange).not.toHaveBeenCalledWith('new-thread')
     expect(api.getCodexThreadHistory).toHaveBeenCalledTimes(2)
   })
 

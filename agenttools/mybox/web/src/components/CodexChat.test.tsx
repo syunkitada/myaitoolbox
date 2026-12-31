@@ -89,6 +89,14 @@ class MockWebSocket {
   }
 }
 
+type SentPrompt = { type?: unknown; text?: unknown; request_id?: unknown; cwd?: unknown }
+
+function findSentPrompt(socket: MockWebSocket | undefined, text: string): SentPrompt | undefined {
+  return socket?.sent
+    .map((message) => JSON.parse(message) as SentPrompt)
+    .find((message) => message.type === 'prompt' && message.text === text)
+}
+
 describe('CodexChat', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -631,12 +639,20 @@ describe('CodexChat', () => {
     fireEvent.change(composer, { target: { value: 'draft message' } })
 
     expect(fireEvent.keyDown(composer, { key: 'Enter' })).toBe(true)
-    expect(socket?.sent).not.toContain(JSON.stringify({ type: 'prompt', text: 'draft message' }))
+    expect(findSentPrompt(socket, 'draft message')).toBeUndefined()
     expect(composer).toHaveValue('draft message')
 
     expect(fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true })).toBe(false)
-    await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({ type: 'prompt', text: 'draft message' })))
+    let promptRequestId: string | undefined
+    await waitFor(() => {
+      promptRequestId = findSentPrompt(socket, 'draft message')?.request_id as string | undefined
+      expect(promptRequestId).toEqual(expect.any(String))
+    })
     expect(composer).toHaveValue('')
+    fireEvent.change(composer, { target: { value: 'second draft' } })
+    expect(screen.getByRole('button', { name: 'Codexに追加指示を送信' })).toBeDisabled()
+    await act(async () => socket?.emit({ type: 'prompt_started', request_id: promptRequestId }))
+    expect(screen.getByRole('button', { name: 'Codexに追加指示を送信' })).toBeEnabled()
   })
 
   it('changes the working directory for the selected Codex conversation', async () => {
@@ -657,11 +673,12 @@ describe('CodexChat', () => {
     fireEvent.change(composer, { target: { value: 'Run the web checks' } })
     fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true })
 
-    await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({
+    await waitFor(() => expect(findSentPrompt(socket, 'Run the web checks')).toMatchObject({
       type: 'prompt',
       text: 'Run the web checks',
       cwd: '/workspace/demo/web',
-    })))
+      request_id: expect.any(String),
+    }))
   })
 
   it('shows one working-directory level at a time and follows an exact directory path', async () => {
@@ -709,7 +726,11 @@ describe('CodexChat', () => {
     expect(within(palette).getByRole('button', { name: '進めて' })).toBeInTheDocument()
     fireEvent.click(within(palette).getByRole('button', { name: '進めて' }))
 
-    await waitFor(() => expect(socket?.sent).toContain(JSON.stringify({ type: 'prompt', text: '進めて' })))
+    await waitFor(() => expect(findSentPrompt(socket, '進めて')).toMatchObject({
+      type: 'prompt',
+      text: '進めて',
+      request_id: expect.any(String),
+    }))
     expect(composer).toHaveValue('existing draft')
     await waitFor(() => expect(screen.queryByTestId('codex-command-palette')).not.toBeInTheDocument())
   })
@@ -763,8 +784,22 @@ describe('CodexChat', () => {
     await waitFor(() => expect(api.createCodexThread).toHaveBeenCalledWith('demo'))
     expect(await screen.findByText('New conversation')).toBeInTheDocument()
     expect(screen.getByTestId('codex-session-thread-2')).toHaveAttribute('aria-current', 'true')
-    await waitFor(() => expect(onThreadSelected).toHaveBeenLastCalledWith('thread-2'))
     expect(api.getCodexThreadHistory).toHaveBeenLastCalledWith('thread-2', { limit: 50 }, 'demo')
+    await waitFor(() => expect(onThreadSelected).toHaveBeenLastCalledWith('thread-1'))
+    expect(onThreadSelected).not.toHaveBeenCalledWith('thread-2')
+
+    const socket = MockWebSocket.latest
+    await act(async () => socket?.emit({ type: 'ready' }))
+    const composer = screen.getByRole('textbox', { name: 'Codexへのメッセージ' })
+    fireEvent.change(composer, { target: { value: 'Start the new conversation' } })
+    fireEvent.keyDown(composer, { key: 'Enter', ctrlKey: true })
+    let newThreadPromptRequestId: string | undefined
+    await waitFor(() => {
+      newThreadPromptRequestId = findSentPrompt(socket, 'Start the new conversation')?.request_id as string | undefined
+      expect(newThreadPromptRequestId).toEqual(expect.any(String))
+    })
+    await act(async () => socket?.emit({ type: 'prompt_started', request_id: newThreadPromptRequestId }))
+    await waitFor(() => expect(onThreadSelected).toHaveBeenLastCalledWith('thread-2'))
     await waitFor(() => expect(screen.queryByTestId('codex-command-palette')).not.toBeInTheDocument())
   })
 
