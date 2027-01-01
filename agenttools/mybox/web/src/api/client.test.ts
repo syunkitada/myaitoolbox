@@ -46,6 +46,15 @@ describe('api client', () => {
     )
   })
 
+  it('gets project stats with the selected project scope', async () => {
+    mockFetch(200, { version: 1, updated_at: '2027-01-01T00:00:00Z', metrics: [], markdown: '' })
+    await api.getProjectStats('project-a')
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/project/stats',
+      expect.objectContaining({ headers: { 'X-Project': 'project-a' } }),
+    )
+  })
+
   it('gets browser audit events with redacted-log filters', async () => {
     mockFetch(200, { events: [], total: 0, offset: 20, limit: 20, has_more: false })
     await api.getBrowserAudit({

@@ -4,7 +4,10 @@
 package api
 
 import (
+	"encoding/json"
 	"time"
+
+	"github.com/oapi-codegen/runtime"
 )
 
 // Defines values for CodexDiagnosticContentKind.
@@ -58,6 +61,45 @@ func (e HerdrPaneSplitRequestDirection) Valid() bool {
 	case Down:
 		return true
 	case Right:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectStatsMetricColor.
+const (
+	Green  ProjectStatsMetricColor = "green"
+	Orange ProjectStatsMetricColor = "orange"
+	Red    ProjectStatsMetricColor = "red"
+)
+
+// Valid indicates whether the value is a known member of the ProjectStatsMetricColor enum.
+func (e ProjectStatsMetricColor) Valid() bool {
+	switch e {
+	case Green:
+		return true
+	case Orange:
+		return true
+	case Red:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectStatsMetricType.
+const (
+	Message ProjectStatsMetricType = "message"
+	Number  ProjectStatsMetricType = "number"
+)
+
+// Valid indicates whether the value is a known member of the ProjectStatsMetricType enum.
+func (e ProjectStatsMetricType) Valid() bool {
+	switch e {
+	case Message:
+		return true
+	case Number:
 		return true
 	default:
 		return false
@@ -620,6 +662,42 @@ type ProjectGitStatus struct {
 	Untracked int `json:"untracked"`
 }
 
+// ProjectStats defines model for ProjectStats.
+type ProjectStats struct {
+	Markdown  string               `json:"markdown"`
+	Metrics   []ProjectStatsMetric `json:"metrics"`
+	UpdatedAt time.Time            `json:"updated_at"`
+	Version   int                  `json:"version"`
+}
+
+// ProjectStatsMetric defines model for ProjectStatsMetric.
+type ProjectStatsMetric struct {
+	Color         *ProjectStatsMetricColor `json:"color,omitempty"`
+	Id            string                   `json:"id"`
+	Label         *string                  `json:"label,omitempty"`
+	ShowInSidebar bool                     `json:"show_in_sidebar"`
+	Type          ProjectStatsMetricType   `json:"type"`
+	Unit          *string                  `json:"unit,omitempty"`
+	Value         ProjectStatsMetric_Value `json:"value"`
+}
+
+// ProjectStatsMetricColor defines model for ProjectStatsMetric.Color.
+type ProjectStatsMetricColor string
+
+// ProjectStatsMetricType defines model for ProjectStatsMetric.Type.
+type ProjectStatsMetricType string
+
+// ProjectStatsMetricValue0 defines model for ProjectStatsMetric.Value.0.
+type ProjectStatsMetricValue0 = float64
+
+// ProjectStatsMetricValue1 defines model for ProjectStatsMetric.Value.1.
+type ProjectStatsMetricValue1 = string
+
+// ProjectStatsMetric_Value defines model for ProjectStatsMetric.Value.
+type ProjectStatsMetric_Value struct {
+	union json.RawMessage
+}
+
 // RecordRecentRequest defines model for RecordRecentRequest.
 type RecordRecentRequest struct {
 	Path string `json:"path"`
@@ -866,3 +944,65 @@ type CreateTaskJSONRequestBody = CreateTaskRequest
 
 // UpdateTaskJSONRequestBody defines body for UpdateTask for application/json ContentType.
 type UpdateTaskJSONRequestBody = UpdateTaskRequest
+
+// AsProjectStatsMetricValue0 returns the union data inside the ProjectStatsMetric_Value as a ProjectStatsMetricValue0
+func (t ProjectStatsMetric_Value) AsProjectStatsMetricValue0() (ProjectStatsMetricValue0, error) {
+	var body ProjectStatsMetricValue0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProjectStatsMetricValue0 overwrites any union data inside the ProjectStatsMetric_Value as the provided ProjectStatsMetricValue0
+func (t *ProjectStatsMetric_Value) FromProjectStatsMetricValue0(v ProjectStatsMetricValue0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProjectStatsMetricValue0 performs a merge with any union data inside the ProjectStatsMetric_Value, using the provided ProjectStatsMetricValue0
+func (t *ProjectStatsMetric_Value) MergeProjectStatsMetricValue0(v ProjectStatsMetricValue0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsProjectStatsMetricValue1 returns the union data inside the ProjectStatsMetric_Value as a ProjectStatsMetricValue1
+func (t ProjectStatsMetric_Value) AsProjectStatsMetricValue1() (ProjectStatsMetricValue1, error) {
+	var body ProjectStatsMetricValue1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProjectStatsMetricValue1 overwrites any union data inside the ProjectStatsMetric_Value as the provided ProjectStatsMetricValue1
+func (t *ProjectStatsMetric_Value) FromProjectStatsMetricValue1(v ProjectStatsMetricValue1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProjectStatsMetricValue1 performs a merge with any union data inside the ProjectStatsMetric_Value, using the provided ProjectStatsMetricValue1
+func (t *ProjectStatsMetric_Value) MergeProjectStatsMetricValue1(v ProjectStatsMetricValue1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ProjectStatsMetric_Value) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ProjectStatsMetric_Value) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}

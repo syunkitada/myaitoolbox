@@ -350,7 +350,7 @@ export default function App() {
             <Suspense fallback={<div className="page p-4 text-muted-foreground md:p-6">Loading…</div>}>
               <Routes>
               <Route path="/projects" element={<ProjectsPage onChanged={refreshMeta} />} />
-              <Route path="/stats" element={<StatsPage />} />
+              <Route path="/stats" element={<StatsPage project={project} />} />
               {project ? (
                 <>
                   <Route

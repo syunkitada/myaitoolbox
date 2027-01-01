@@ -677,6 +677,23 @@ export interface Stats {
   collected_at: string
 }
 
+interface ProjectStatsMetricBase {
+  id: string
+  label?: string
+  show_in_sidebar: boolean
+}
+
+export type ProjectStatsMetric =
+  | (ProjectStatsMetricBase & { type: 'number'; value: number; unit?: string; color?: never })
+  | (ProjectStatsMetricBase & { type: 'message'; value: string; color?: 'green' | 'orange' | 'red'; unit?: never })
+
+export interface ProjectStats {
+  version: number
+  updated_at: string
+  metrics: ProjectStatsMetric[]
+  markdown: string
+}
+
 export class ApiError extends Error {
   status: number
 
@@ -1150,4 +1167,5 @@ export const api = {
     request<GitResult>('POST', '/api/git/discard' + qs({ path: scope }), { paths }),
 
   getStats: () => request<Stats>('GET', '/api/stats'),
+  getProjectStats: (project?: string) => request<ProjectStats>('GET', '/api/project/stats', undefined, project),
 }

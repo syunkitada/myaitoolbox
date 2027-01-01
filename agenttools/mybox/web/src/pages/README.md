@@ -14,5 +14,5 @@
 | [`HerdrPage.tsx`](./HerdrPage.tsx) / [`HerdrPage.test.tsx`](./HerdrPage.test.tsx) | HerdrワークスペースのTabs/Panes操作画面。表示中のpaneの端末出力を自動更新し、Enter送信後も入力欄のフォーカスを維持する。Agent一覧・操作はプロジェクト共通の右サイドバーへ移設している。Herdrのタブ・ペイン操作とテストを担当する。 |
 | [`KanbanBoard.tsx`](./KanbanBoard.tsx) / [`KanbanBoard.test.tsx`](./KanbanBoard.test.tsx) | タスクのGTDボード。カードの表示名をtaskディレクトリ名・task.md本文の最初の`#`見出し（なければタイトル）で切り替え、設定をブラウザに保存する。カードにタスクに紐づくエージェント状態、Codexチャットの作業ディレクトリと会話状態を表示する。チャット作業ディレクトリは会話ごとの保存済み設定があれば優先する。パスをクリックすると、最長一致する登録Project上で同じ会話を開く。Codex会話がないカードではエージェントの作業ディレクトリを表示し、プロジェクトと一致しないパスはクリックできない。Chatボタンはタスクmetadataに紐づく会話を開き、セッションがなければ作成して紐づける。チャット状態と作業ディレクトリは5秒ごとに更新し、全プロジェクト横断表示でも所属プロジェクトの状態を使う。Done列から未アーカイブカードをまとめてArchiveできる。カードからtask.mdをMarkdownモーダルで開く。`jira_url` と `slack_url` があるカードは各サービスを別タブで開くリンクを表示する。 |
 | [`ProjectsPage.tsx`](./ProjectsPage.tsx) | プロジェクト一覧・登録・削除。 |
-| [`StatsPage.tsx`](./StatsPage.tsx) / [`StatsPage.test.tsx`](./StatsPage.test.tsx) | ホスト統計画面（System / Process / Codex usageタブ）とCodex利用量表示のテスト。 |
+| [`StatsPage.tsx`](./StatsPage.tsx) / [`StatsPage.test.tsx`](./StatsPage.test.tsx) | ホスト統計画面（System / Process / Codex usage / Projectタブ）。Projectでは選択中プロジェクトの指標、色付きメッセージ、Markdown補足を表示する。 |
 | [`StatsCodexTab.tsx`](./StatsCodexTab.tsx) | Codex usageタブ。クォータウィンドウ、クレジット、Activity insights（Lifetime tokens・Peak tokens・Longest turn・Current / Longest streak）、日次トークン利用量の棒グラフを表示する。 |

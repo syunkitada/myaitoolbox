@@ -1105,6 +1105,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/CodexDiagnostics"
+  /api/project/stats:
+    get:
+      operationId: getProjectStats
+      summary: Read project-specific stats files
+      responses:
+        "200":
+          description: Project metrics and optional Markdown summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectStats"
+        "400":
+          description: Project stats data is invalid
+        "404":
+          description: No project stats JSON file is configured
+        "413":
+          description: Project stats file exceeds the supported size
   /api/codex/threads:
     get:
       operationId: listCodexThreads
@@ -1756,6 +1773,44 @@ components:
         payload:
           type: object
           additionalProperties: true
+    ProjectStats:
+      type: object
+      required: [version, updated_at, metrics, markdown]
+      properties:
+        version:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectStatsMetric"
+        markdown:
+          type: string
+    ProjectStatsMetric:
+      type: object
+      required: [id, type, value, show_in_sidebar]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [number, message]
+        label:
+          type: string
+        value:
+          oneOf:
+            - type: number
+              format: double
+            - type: string
+        unit:
+          type: string
+        color:
+          type: string
+          enum: [green, orange, red]
+        show_in_sidebar:
+          type: boolean
     Project:
       type: object
       required: [name, path]

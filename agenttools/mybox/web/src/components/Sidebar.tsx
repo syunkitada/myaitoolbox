@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, Sparkles, SquareKanban, X } from 'lucide-react'
-import { api, CodexActiveSession, Meta, Project, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
+import { api, CodexActiveSession, Meta, Project, ProjectStatsMetric, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
 import { clearProject, dirName, encodePath, getProject, projectUrlFor, setProject } from '../utils/routes'
 import type { HerdrAgent, HerdrOverview, ProjectGitStatus } from '../api/client'
 import { CODEX_SESSIONS_DELETED_EVENT, type CodexSessionsDeletedDetail } from '../lib/codex-session-events'
@@ -36,6 +36,7 @@ interface SidebarProps {
 }
 
 const STATS_REFRESH_INTERVAL_MS = 5000
+const PROJECT_STATS_REFRESH_INTERVAL_MS = 30000
 const CODEX_SESSIONS_REFRESH_INTERVAL_MS = 15000
 const CODEX_SIDEBAR_STATE_KEY = 'mybox.codex.sidebar-sessions.v1'
 
@@ -399,6 +400,72 @@ function useSidebarStats() {
   return { stats, loading, error }
 }
 
+function useProjectSidebarStats(projectKey: string): Record<string, ProjectStatsMetric[]> {
+  const [statsByProject, setStatsByProject] = useState<Record<string, ProjectStatsMetric[]>>({})
+
+  useEffect(() => {
+    let active = true
+    let requestSeq = 0
+    const projects = projectKey ? projectKey.split('\0') : []
+    setStatsByProject({})
+    if (projects.length === 0) return
+
+    const refresh = async () => {
+      const seq = ++requestSeq
+      if (typeof api.getProjectStats !== 'function') return
+      const results = await Promise.all(projects.map(async (project) => {
+        try {
+          const result = await api.getProjectStats(project)
+          return [project, result.metrics.filter((metric) => metric.show_in_sidebar)] as const
+        } catch {
+          return [project, []] as const
+        }
+      }))
+      if (!active || seq !== requestSeq) return
+      setStatsByProject(Object.fromEntries(results))
+    }
+    void refresh()
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, PROJECT_STATS_REFRESH_INTERVAL_MS)
+    const onVisible = () => {
+      if (!document.hidden) void refresh()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      requestSeq += 1
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [projectKey])
+
+  return statsByProject
+}
+
+function ProjectSidebarStats({ metrics, project }: { metrics: ProjectStatsMetric[]; project: string }) {
+  if (metrics.length === 0) return null
+  const colorClass = (color?: ProjectStatsMetric['color']) => {
+    if (color === 'green') return 'text-emerald-500'
+    if (color === 'orange') return 'text-orange-500'
+    if (color === 'red') return 'text-red-500'
+    return 'text-sidebar-foreground/75'
+  }
+  return (
+    <div className="flex flex-col gap-1 px-3 pb-2 pl-9" data-testid={`sidebar-project-stats-${project}`}>
+      {metrics.map((metric) => {
+        const value = metric.type === 'number' ? `${metric.value}${metric.unit ?? ''}` : String(metric.value)
+        const text = metric.label ? `${metric.label}: ${value}` : value
+        return (
+          <div key={metric.id} className={`truncate text-[11px] ${colorClass(metric.color)}`} title={text}>
+            {text}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function SidebarMetric({
   icon,
   label,
@@ -625,6 +692,7 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
   const collapsed = state === 'collapsed'
   const sidebarStats = useSidebarStats()
   const projectKey = meta?.projects?.join('\0') ?? ''
+  const projectSidebarStats = useProjectSidebarStats(projectKey)
   const [registeredProjects, setRegisteredProjects] = useState<Project[]>([])
   useEffect(() => {
     let cancelled = false
@@ -859,6 +927,7 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
                 >
                   <X />
                 </SidebarMenuAction>
+                {!collapsed && <ProjectSidebarStats metrics={projectSidebarStats[p] ?? []} project={p} />}
               </SidebarMenuItem>
             )
           })}

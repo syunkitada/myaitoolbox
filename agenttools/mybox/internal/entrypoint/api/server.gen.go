@@ -150,6 +150,9 @@ type ServerInterface interface {
 	// DeleteRecent Remove a file from the recent list
 	// (POST /api/meta/recent/delete)
 	DeleteRecent(w http.ResponseWriter, r *http.Request)
+	// GetProjectStats Read project-specific stats files
+	// (GET /api/project/stats)
+	GetProjectStats(w http.ResponseWriter, r *http.Request)
 	// ListProjects List projects
 	// (GET /api/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request)
@@ -1208,6 +1211,20 @@ func (siw *ServerInterfaceWrapper) DeleteRecent(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetProjectStats operation middleware
+func (siw *ServerInterfaceWrapper) GetProjectStats(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProjectStats(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListProjects operation middleware
 func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
 
@@ -1652,6 +1669,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{id}/archive", wrapper.ArchiveTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/herdr/overview", wrapper.GetHerdrOverview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/diagnostics", wrapper.GetCodexDiagnostics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/project/stats", wrapper.GetProjectStats)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/codex/threads", wrapper.DeleteAllCodexThreads)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/threads", wrapper.ListCodexThreads)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/codex/threads", wrapper.CreateCodexThread)

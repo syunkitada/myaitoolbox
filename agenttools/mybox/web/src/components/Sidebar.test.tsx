@@ -7,6 +7,7 @@ import { SidebarProvider } from './ui/sidebar'
 
 const mocks = vi.hoisted(() => ({
   getStats: vi.fn(),
+  getProjectStats: vi.fn(),
   listFiles: vi.fn(),
   listActiveCodexSessions: vi.fn(),
 }))
@@ -72,6 +73,7 @@ describe('AppSidebar agent navigation', () => {
       memory: { usage_percent: 0, used: 0, total: 0 },
       disks: [],
     })
+    mocks.getProjectStats.mockResolvedValue({ metrics: [] })
     mocks.listActiveCodexSessions.mockResolvedValue({ sessions: [], truncated: false })
   })
 
@@ -356,5 +358,39 @@ describe('AppSidebar agent navigation', () => {
     expect(screen.getByTestId('sidebar-stat-codex-1w')).toHaveTextContent('32%')
     expect(screen.getByTestId('sidebar-stat-cpu')).toHaveTextContent('13%')
     expect(screen.getByTestId('sidebar-stat-ram')).toHaveTextContent('40%')
+  })
+
+  it('shows each project metrics under its project row regardless of the selected project', async () => {
+    mocks.getProjectStats.mockResolvedValueOnce({
+      metrics: [
+        { id: 'build', type: 'message', value: 'Build passed', color: 'green', show_in_sidebar: true },
+        { id: 'hidden', type: 'number', label: 'Hidden', value: 4, show_in_sidebar: false },
+      ],
+    })
+
+    const { rerender } = render(
+      <MemoryRouter initialEntries={['/projects/other/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={multiProjectMeta} project="other" herdr={herdr} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    const projectStats = await screen.findByTestId('sidebar-project-stats-demo')
+    expect(projectStats).toHaveTextContent('Build passed')
+    expect(projectStats).not.toHaveTextContent('Hidden')
+    expect(projectStats.closest('[data-slot="sidebar-menu-item"]')).toHaveTextContent('demo')
+    expect(mocks.getProjectStats).toHaveBeenCalledWith('demo')
+    expect(mocks.getProjectStats).toHaveBeenCalledWith('other')
+
+    rerender(
+      <MemoryRouter initialEntries={['/stats']}>
+        <SidebarProvider>
+          <AppSidebar meta={multiProjectMeta} project="" herdr={herdr} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+    expect(screen.getByTestId('sidebar-project-stats-demo')).toHaveTextContent('Build passed')
+    expect(mocks.getProjectStats).toHaveBeenCalledTimes(2)
   })
 })
