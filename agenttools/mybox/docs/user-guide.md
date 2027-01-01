@@ -51,6 +51,7 @@ Herdr タブ・AI エージェント連携を使う場合は `herdr` CLI が PAT
 ### プロジェクト登録
 
 ```bash
+mybox project add ~/workspaces              # task list の既定プロジェクト
 mybox project add ~/workspace/myproject   # ディレクトリをプロジェクトとして登録
 mybox project list
 mybox project remove myproject
@@ -62,13 +63,16 @@ mybox project remove myproject
 
 ```bash
 mybox task create --project proj --name "Design the login flow"
-mybox task list --project proj
+mybox task list                         # ~/workspaces のプロジェクト
+mybox task list --project proj          # 指定プロジェクト
 mybox task list --project proj --status doing --tag web
 mybox task show --project proj 20260802_design-the-login-flow
 mybox task set --project proj <task-id> --status awaiting_review --tags web,ux
 mybox task edit --project proj <task-id>      # $EDITOR で編集
 mybox task archive --project proj <task-id>
 ```
+
+`mybox task list` は設定の `default_project` に関係なく、パスが `~/workspaces` の登録プロジェクトを既定で表示します。`~/workspaces` が未登録の場合は `mybox project add ~/workspaces` で登録してください。`--project` を指定した場合は指定プロジェクトを表示します。
 
 自動タスク実行を設定する場合は、プロジェクト直下にトリガー定義を作成します。
 

@@ -136,7 +136,11 @@ func newTaskListCommand(project *string) *cobra.Command {
 		Use:   "list",
 		Short: "List tasks",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			app, err := NewApp(cmd.Context(), *project)
+			projectName, err := taskListProject(cmd.Context(), *project)
+			if err != nil {
+				return err
+			}
+			app, err := NewApp(cmd.Context(), projectName)
 			if err != nil {
 				return err
 			}
@@ -151,6 +155,28 @@ func newTaskListCommand(project *string) *cobra.Command {
 	cmd.Flags().StringVar(&tag, "tag", "", "filter by tag")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	return cmd
+}
+
+func taskListProject(ctx context.Context, project string) (string, error) {
+	if project != "" {
+		return project, nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve task list default project: %w", err)
+	}
+	workspacePath := filepath.Clean(filepath.Join(home, "workspaces"))
+	projects, err := NewProjectApp().List(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, candidate := range projects {
+		if filepath.Clean(candidate.Path) == workspacePath {
+			return candidate.Name, nil
+		}
+	}
+	return "", fmt.Errorf("task list default project %q is not registered; run `mybox project add ~/workspaces` or specify --project", workspacePath)
 }
 
 func newTaskShowCommand(project *string) *cobra.Command {

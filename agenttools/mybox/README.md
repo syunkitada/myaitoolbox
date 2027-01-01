@@ -48,11 +48,15 @@ make install
 ## クイックスタート
 
 ```bash
+mybox project add ~/workspaces
 mybox project add ~/workspace/myproject
-mybox task create --name "最初のタスク"
+mybox --project myproject task create --name "最初のタスク"
 mybox task list
+mybox --project myproject task list
 mybox serve
 ```
+
+`mybox task list` は、`~/workspaces` に登録されたプロジェクトを既定で表示します。別のプロジェクトを表示する場合は `--project` を指定します。
 
 ## 開発
 

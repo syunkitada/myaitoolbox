@@ -114,7 +114,7 @@ func TestCLITaskLifecycle(t *testing.T) {
 	id := runCLIOk(t, "task", "create", "--name", "Lifecycle task")
 	id = trimOutput(id)
 
-	out := runCLIOk(t, "task", "list", "--json")
+	out := runCLIOk(t, "--project", e.projName, "task", "list", "--json")
 	var tasks []domain.Task
 	require.NoError(t, json.Unmarshal([]byte(out), &tasks))
 	require.Len(t, tasks, 1)
@@ -131,7 +131,7 @@ func TestCLITaskLifecycle(t *testing.T) {
 	assert.NotContains(t, content, "priority:")
 
 	runCLIOk(t, "task", "archive", id)
-	out = runCLIOk(t, "task", "list", "--json")
+	out = runCLIOk(t, "--project", e.projName, "task", "list", "--json")
 	require.NoError(t, json.Unmarshal([]byte(out), &tasks))
 	assert.Len(t, tasks, 0)
 
