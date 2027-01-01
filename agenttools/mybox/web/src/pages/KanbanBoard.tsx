@@ -195,6 +195,8 @@ function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArch
               variant="ghost"
               size="xs"
               className="h-5 w-5 p-0 opacity-50 hover:opacity-100"
+              aria-label={`Actions for task ${task.id}`}
+              aria-expanded={menuOpen}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()
@@ -1033,7 +1035,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
 
   return (
     <div className="page p-4 md:p-6">
-      <div className="page-header mb-3 flex items-center justify-between gap-3">
+      <div className="page-header mb-3 flex items-center justify-between gap-3 max-md:flex-col max-md:items-start">
         <div>
           <h1 className="text-2xl font-bold">Board</h1>
           {isGlobal && (
@@ -1042,8 +1044,8 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
             </p>
           )}
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2" role="group" aria-label="Task card display name">
+        <div className="flex items-center gap-2 max-md:w-full max-md:flex-wrap">
+          <div className="flex items-center gap-2 max-md:flex-wrap" role="group" aria-label="Task card display name">
             <span className="text-sm text-muted-foreground">Display:</span>
             <div className="flex items-center rounded-md border p-0.5">
               <Button variant={displayMode === 'title' ? 'secondary' : 'ghost'} size="sm" aria-pressed={displayMode === 'title'} onClick={() => setBoardDisplayMode('title')}>Markdown heading</Button>
