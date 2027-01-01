@@ -6,9 +6,11 @@
 
 | パス | 役割 |
 | --- | --- |
+| [`.gitignore`](./.gitignore) | ローカルの生成物やデータファイルを Git 管理対象から除外する設定。 |
 | [`cmd/`](./cmd/) | myjiraサーバーの起動コマンド。 |
 | [`web/`](./web/) | React/Vite Web UI。 |
 | [`go.mod`](./go.mod) | Goモジュールと依存関係。 |
+| [`go.sum`](./go.sum) | Go依存関係のチェックサム。 |
 | [`README.md`](./README.md) | 起動方法とAPI/MCPの説明。 |
 
 ## 起動
@@ -21,6 +23,17 @@ go run ./cmd/myjira -addr 127.0.0.1:8788 -web-dir "$WEB_DIR"
 ```
 
 既定では `127.0.0.1:8788` のみで待ち受けます。ブラウザで `http://localhost:8788` を開きます。初期プロジェクトは `DEMO` です。既定のSQLiteファイルは `${XDG_DATA_HOME:-$HOME/.local/share}/myaitoolbox/data/myjira/myjira.db` です。`-addr`、`-db`、`-web-dir` で待受先、SQLiteファイル、Web UI成果物のディレクトリを指定できます。リポジトリ全体の起動管理には [`../../scripts/manage-local-apps.sh`](../../scripts/manage-local-apps.sh) を使えます。
+
+## 開発時の反映
+
+myjira の Web UI または Go サーバーを変更した後は、リポジトリルートから次を実行します。
+
+```bash
+./scripts/manage-local-apps.sh restart myjira
+./scripts/manage-local-apps.sh status myjira
+```
+
+`restart` は Web UI をビルドし、Go サーバーをインストールしてから `myjira` の systemd user service を再起動します。`status` でサービスが `active/running` になったことを確認します。起動ログを追う場合は `./scripts/manage-local-apps.sh logs myjira` を使います。
 
 起動時に `tailscale service list --json` から `svc:myjira` のHostnameを取得します。Tailscale Service URLを固定する場合は `-public-base-url https://myjira.<tailnet-name>.ts.net` を指定できます。REST APIのissue `self` はAPI endpoint、`web_url` はWeb UIで課題を開くURLです。MCPの課題検索・作成・更新・遷移・コメント結果は `web_url` を返し、API endpointは返しません。リンク先は `https://myjira.<tailnet-name>.ts.net/#/issue/DEMO-1` の形式です。サービスを検出できない場合は、URLは相対パスになります。
 
