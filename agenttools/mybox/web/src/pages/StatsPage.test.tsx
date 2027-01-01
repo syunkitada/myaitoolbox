@@ -1,6 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import { StatsPage } from './StatsPage'
@@ -86,6 +85,15 @@ describe('StatsPage Codex usage', () => {
     expect(screen.getByTitle('2026-12-26: 52,292,521 tokens')).toBeInTheDocument()
   })
 
+  it('keeps project stats out of the common host stats page', async () => {
+    render(<StatsPage />)
+    await waitFor(() => expect(screen.getByText('demo-host')).toBeInTheDocument())
+
+    expect(screen.getByRole('tab', { name: 'System' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'Project' })).not.toBeInTheDocument()
+    expect(api.getProjectStats).not.toHaveBeenCalled()
+  })
+
   it('shows an unavailable message when Codex usage cannot be collected', async () => {
     vi.mocked(api.getStats).mockResolvedValue({
       ...baseStats,
@@ -134,66 +142,5 @@ describe('StatsPage Codex usage', () => {
     expect(screen.getAllByText('—')).toHaveLength(3)
     expect(screen.getByText('0')).toBeInTheDocument()
     expect(screen.getByText('0d')).toBeInTheDocument()
-  })
-})
-
-describe('StatsPage project stats', () => {
-  beforeEach(() => {
-    vi.mocked(api.getStats).mockResolvedValue(baseStats)
-    vi.mocked(api.getProjectStats).mockReset()
-  })
-
-  it('does not request or show project metrics when no project is selected', async () => {
-    render(<MemoryRouter><StatsPage /></MemoryRouter>)
-    await waitFor(() => expect(screen.getByText('demo-host')).toBeInTheDocument())
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Project' }))
-
-    expect(await screen.findByText('Select a project to view project stats.')).toBeInTheDocument()
-    expect(api.getProjectStats).not.toHaveBeenCalled()
-  })
-
-  it('shows number and colored message metrics with Markdown details', async () => {
-    vi.mocked(api.getProjectStats).mockResolvedValue({
-      version: 1,
-      updated_at: '2027-01-01T12:00:00Z',
-      metrics: [
-        { id: 'open', type: 'number', label: 'Open', value: 12, unit: 'items', show_in_sidebar: true },
-        { id: 'build', type: 'message', value: 'Passed', color: 'green', show_in_sidebar: true },
-      ],
-      markdown: '# Details\n\nAll checks passed.',
-    })
-
-    render(<MemoryRouter><StatsPage project="demo" /></MemoryRouter>)
-    await waitFor(() => expect(screen.getByText('demo-host')).toBeInTheDocument())
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Project' }))
-
-    expect(screen.getByText('12items')).toBeInTheDocument()
-    const passed = screen.getByText('Passed')
-    expect(passed).toHaveClass('text-emerald-600')
-    expect(screen.getByRole('heading', { name: 'Details' })).toBeInTheDocument()
-  })
-
-  it('hides previous project metrics immediately while the next project loads', async () => {
-    vi.mocked(api.getProjectStats).mockResolvedValueOnce({
-      version: 1,
-      updated_at: '2027-01-01T12:00:00Z',
-      metrics: [{ id: 'status', type: 'message', value: 'Demo project only', show_in_sidebar: false }],
-      markdown: '',
-    })
-    let resolveNext: ((value: { version: number; updated_at: string; metrics: []; markdown: string }) => void) | undefined
-    vi.mocked(api.getProjectStats).mockImplementationOnce(() => new Promise((resolve) => {
-      resolveNext = resolve
-    }))
-
-    const { rerender } = render(<MemoryRouter><StatsPage project="demo" /></MemoryRouter>)
-    await waitFor(() => expect(api.getProjectStats).toHaveBeenCalledWith('demo'))
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Project' }))
-    expect(await screen.findByText('Demo project only')).toBeInTheDocument()
-
-    rerender(<MemoryRouter><StatsPage project="other" /></MemoryRouter>)
-
-    expect(screen.queryByText('Demo project only')).not.toBeInTheDocument()
-    await waitFor(() => expect(api.getProjectStats).toHaveBeenLastCalledWith('other'))
-    resolveNext?.({ version: 1, updated_at: '2027-01-01T12:00:00Z', metrics: [], markdown: '' })
   })
 })

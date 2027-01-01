@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Activity,
   Cpu,
@@ -16,10 +16,8 @@ import {
   StatsMemory,
   StatsProcess,
   StatsProcessDetail,
-  ProjectStats,
   api,
 } from '../api/client'
-import { RichMarkdown } from '../components/RichMarkdown'
 import { StatsCodexTab } from './StatsCodexTab'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
@@ -106,27 +104,6 @@ function StatCard({
       <CardContent className="py-4">
         <div className="text-2xl font-semibold tabular-nums">{value}</div>
         {sub && <div className="mt-1 truncate text-xs text-muted-foreground">{sub}</div>}
-      </CardContent>
-    </Card>
-  )
-}
-
-function ProjectMetric({ metric }: { metric: ProjectStats['metrics'][number] }) {
-  const colorClass = metric.color === 'green'
-    ? 'text-emerald-600 dark:text-emerald-400'
-    : metric.color === 'orange'
-      ? 'text-orange-600 dark:text-orange-400'
-      : metric.color === 'red'
-        ? 'text-red-600 dark:text-red-400'
-        : ''
-  const value = metric.type === 'number' ? `${metric.value}${metric.unit ?? ''}` : String(metric.value)
-  return (
-    <Card className="gap-0 py-0">
-      <CardHeader className="py-3">
-        <CardTitle className="text-sm font-medium">{metric.label || metric.id}</CardTitle>
-      </CardHeader>
-      <CardContent className="py-3">
-        <div className={cn('text-lg font-semibold break-words', colorClass)}>{value}</div>
       </CardContent>
     </Card>
   )
@@ -355,15 +332,8 @@ function FocusProcessTable({ processes }: { processes: StatsProcessDetail[] }) {
   )
 }
 
-export function StatsPage({ project }: { project?: string }) {
+export function StatsPage() {
   const [stats, setStats] = useState<Stats | null>(null)
-  const projectStatsRequestSeq = useRef(0)
-  const [projectStatsState, setProjectStatsState] = useState<{
-    project: string
-    data?: ProjectStats
-    error?: string
-  } | null>(null)
-  const [projectStatsLoading, setProjectStatsLoading] = useState(true)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [autoRefresh, setAutoRefresh] = useState(true)
@@ -380,54 +350,9 @@ export function StatsPage({ project }: { project?: string }) {
     }
   }, [])
 
-  const refreshProjectStats = useCallback(async () => {
-    const requestSeq = ++projectStatsRequestSeq.current
-    if (!project) {
-      setProjectStatsState(null)
-      setProjectStatsLoading(false)
-      return
-    }
-    setProjectStatsLoading(true)
-    try {
-      const next = await api.getProjectStats(project)
-      if (requestSeq !== projectStatsRequestSeq.current) return
-      setProjectStatsState({ project, data: next })
-    } catch (e) {
-      if (requestSeq !== projectStatsRequestSeq.current) return
-      setProjectStatsState({ project, error: e instanceof Error ? e.message : String(e) })
-    } finally {
-      if (requestSeq === projectStatsRequestSeq.current) setProjectStatsLoading(false)
-    }
-  }, [project])
-
   useEffect(() => {
     void refresh()
   }, [refresh])
-
-  useEffect(() => {
-    if (!project) {
-      projectStatsRequestSeq.current += 1
-      setProjectStatsState(null)
-      setProjectStatsLoading(false)
-      return
-    }
-    void refreshProjectStats()
-    const interval = window.setInterval(() => {
-      if (!document.hidden) void refreshProjectStats()
-    }, 30000)
-    const onVisible = () => {
-      if (!document.hidden) void refreshProjectStats()
-    }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      projectStatsRequestSeq.current += 1
-      window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [refreshProjectStats])
-
-  const currentProjectStats = projectStatsState && projectStatsState.project === project ? projectStatsState.data : null
-  const currentProjectStatsError = projectStatsState && projectStatsState.project === project ? projectStatsState.error : null
 
   useEffect(() => {
     if (!autoRefresh) return
@@ -458,7 +383,7 @@ export function StatsPage({ project }: { project?: string }) {
             />
             Auto-refresh (5s)
           </label>
-          <Button variant="outline" size="sm" onClick={() => { void refresh(); void refreshProjectStats() }} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
             <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
             Refresh
           </Button>
@@ -471,30 +396,14 @@ export function StatsPage({ project }: { project?: string }) {
         </div>
       )}
 
-      {(stats || currentProjectStats || projectStatsLoading || currentProjectStatsError) && (
-        <Tabs key={stats ? 'host-stats-ready' : 'project-only'} defaultValue={stats ? 'system' : 'project'} className="space-y-6">
+      {stats && (
+        <Tabs defaultValue="system" className="space-y-6">
           <TabsList>
-            {stats && <>
-              <TabsTrigger value="system">
-                <Server className="size-4" />
-                System
-              </TabsTrigger>
-              <TabsTrigger value="process">
-                <Activity className="size-4" />
-                Process
-              </TabsTrigger>
-              <TabsTrigger value="codex">
-                <Sparkles className="size-4" />
-                Codex usage
-              </TabsTrigger>
-            </>}
-            <TabsTrigger value="project">
-              <Server className="size-4" />
-              Project
-            </TabsTrigger>
+            <TabsTrigger value="system"><Server className="size-4" />System</TabsTrigger>
+            <TabsTrigger value="process"><Activity className="size-4" />Process</TabsTrigger>
+            <TabsTrigger value="codex"><Sparkles className="size-4" />Codex usage</TabsTrigger>
           </TabsList>
 
-          {stats && <>
           <TabsContent value="system" className="space-y-6">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
               <StatCard
@@ -660,39 +569,6 @@ export function StatsPage({ project }: { project?: string }) {
 
           <TabsContent value="codex" className="space-y-6">
             <StatsCodexTab usage={stats.codex_usage} />
-          </TabsContent>
-          </>}
-
-          <TabsContent value="project" className="space-y-4">
-            {!project ? (
-              <div className="rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground" role="status">
-                Select a project to view project stats.
-              </div>
-            ) : currentProjectStatsError ? (
-              <div className="rounded-md border bg-muted/30 px-4 py-3 text-sm text-muted-foreground" role="status">
-                {currentProjectStatsError.toLowerCase().includes('not configured')
-                  ? 'Project stats are not configured.'
-                  : `Project stats unavailable: ${currentProjectStatsError}`}
-              </div>
-            ) : projectStatsLoading && !currentProjectStats ? (
-              <div className="h-24 animate-pulse rounded-xl bg-muted" />
-            ) : currentProjectStats ? (
-              <>
-                <p className="text-xs text-muted-foreground">Updated {new Date(currentProjectStats.updated_at).toLocaleString()}</p>
-                {currentProjectStats.metrics.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {currentProjectStats.metrics.map((metric) => <ProjectMetric key={metric.id} metric={metric} />)}
-                  </div>
-                ) : (
-                  <div className="text-sm text-muted-foreground">No project metrics are available.</div>
-                )}
-                {currentProjectStats.markdown && (
-                  <Card className="p-4">
-                    <RichMarkdown text={currentProjectStats.markdown} relativeTo="_project/stats.md" />
-                  </Card>
-                )}
-              </>
-            ) : null}
           </TabsContent>
         </Tabs>
       )}

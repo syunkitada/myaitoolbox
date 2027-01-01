@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../api/client'
 import { CodexDiagnosticsPage } from './CodexDiagnosticsPage'
 
@@ -10,6 +10,7 @@ vi.mock('../api/client', () => ({
     getCodexDiagnostics: vi.fn(),
     getCodexDiagnosticContent: vi.fn(),
     getCodexSkillFiles: vi.fn(),
+    getProjectStats: vi.fn(),
   },
 }))
 
@@ -37,8 +38,18 @@ const diagnostics = {
 }
 
 describe('CodexDiagnosticsPage', () => {
+  afterEach(() => {
+    window.history.replaceState({}, '', '/')
+  })
+
   beforeEach(() => {
     vi.mocked(api.getCodexDiagnostics).mockResolvedValue(diagnostics)
+    vi.mocked(api.getProjectStats).mockResolvedValue({
+      version: 1,
+      updated_at: '2027-01-02T12:00:00Z',
+      metrics: [],
+      markdown: '',
+    })
     vi.mocked(api.getCodexDiagnosticContent).mockImplementation(async (kind, path) => ({
       kind,
       scope: kind === 'config' ? 'user' : 'project',
@@ -62,7 +73,7 @@ describe('CodexDiagnosticsPage', () => {
   })
 
   it('shows diagnostics and keeps MCP health explicitly unchecked', async () => {
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     expect(await screen.findByText('0.162.1')).toBeInTheDocument()
     expect(screen.getByText('gpt-5')).toBeInTheDocument()
@@ -80,7 +91,7 @@ describe('CodexDiagnosticsPage', () => {
         status_reasons: ['state.rollout_db_parity (warning): missing active rows=4'],
       },
     })
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     expect(await screen.findByText('Why this is warning')).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('missing active rows=4')
@@ -95,7 +106,7 @@ describe('CodexDiagnosticsPage', () => {
         status_reasons: ['auth.credentials (error): auth configuration failed'],
       },
     })
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Why this is error')
@@ -103,7 +114,7 @@ describe('CodexDiagnosticsPage', () => {
   })
 
   it('allows manual refresh', async () => {
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
     await screen.findByText('0.162.1')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() => expect(api.getCodexDiagnostics).toHaveBeenCalledTimes(2))
@@ -112,15 +123,57 @@ describe('CodexDiagnosticsPage', () => {
   it('shows when the standard Skill list is truncated', async () => {
     const user = userEvent.setup()
     vi.mocked(api.getCodexDiagnostics).mockResolvedValue({ ...diagnostics, skills_truncated: true })
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await user.click(await screen.findByRole('tab', { name: 'Skills' }))
     expect(await screen.findByText(/Only the first 256 Skills/)).toBeInTheDocument()
   })
 
+  it('shows project stats in the Project page Stats tab', async () => {
+    const user = userEvent.setup()
+    window.history.replaceState({}, '', '/projects/demo/project')
+    vi.mocked(api.getProjectStats).mockResolvedValue({
+      version: 1,
+      updated_at: '2027-01-02T12:00:00Z',
+      metrics: [{
+        id: 'build',
+        type: 'message',
+        value: 'Build passed',
+        color: 'green',
+        show_in_sidebar: true,
+      }],
+      markdown: '# Project notes\n\nChecks completed.',
+    })
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
+
+    await screen.findByText('0.162.1')
+    await user.click(screen.getByRole('tab', { name: 'Stats' }))
+
+    expect(await screen.findByText('Build passed')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Project notes' })).toBeInTheDocument()
+    expect(api.getProjectStats).toHaveBeenCalledWith('demo')
+  })
+
+  it('keeps the Stats tab available when Codex diagnostics fail', async () => {
+    window.history.replaceState({}, '', '/projects/demo/project')
+    vi.mocked(api.getCodexDiagnostics).mockRejectedValueOnce(new Error('Codex diagnostics unavailable'))
+    vi.mocked(api.getProjectStats).mockResolvedValueOnce({
+      version: 1,
+      updated_at: '2027-01-02T12:00:00Z',
+      metrics: [{ id: 'build', type: 'message', value: 'Build passed', show_in_sidebar: false }],
+      markdown: '',
+    })
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
+
+    expect(await screen.findByText('Codex diagnostics unavailable')).toBeInTheDocument()
+    expect(await screen.findByText('Build passed')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Stats' })).toBeInTheDocument()
+    expect(api.getProjectStats).toHaveBeenCalledWith('demo')
+  })
+
   it('loads selected config content into the same page panel', async () => {
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Config' }))
@@ -134,7 +187,7 @@ describe('CodexDiagnosticsPage', () => {
 
   it('loads instruction and skill source text from their selected tabs', async () => {
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Instructions' }))
@@ -153,7 +206,7 @@ describe('CodexDiagnosticsPage', () => {
 
   it('keeps Skill files collapsed and waits for a file selection before loading content', async () => {
     const user = userEvent.setup()
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
@@ -177,7 +230,7 @@ describe('CodexDiagnosticsPage', () => {
       ...diagnostics,
       skills: [{ ...diagnostics.skills[0], status: 'unreadable' }],
     })
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
@@ -198,7 +251,7 @@ describe('CodexDiagnosticsPage', () => {
       truncated: false,
       fetched_at: '2026-10-12T00:00:00Z',
     }))
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))
@@ -217,7 +270,7 @@ describe('CodexDiagnosticsPage', () => {
       truncated: true,
       fetched_at: '2026-10-12T00:00:00Z',
     })
-    render(<MemoryRouter initialEntries={['/projects/demo/agent']}><CodexDiagnosticsPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/projects/demo/project']}><CodexDiagnosticsPage /></MemoryRouter>)
 
     await screen.findByText('0.162.1')
     await user.click(screen.getByRole('tab', { name: 'Skills' }))

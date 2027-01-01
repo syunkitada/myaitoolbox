@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, File, FileCog, Folder, KeyRound, Link2, RefreshCw, Server, ShieldCheck, Sparkles } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight, File, FileCog, Folder, KeyRound, Link2, RefreshCw, Server, ShieldCheck, Sparkles } from 'lucide-react'
 import { api, CodexDiagnosticContentKind, CodexDiagnostics, CodexSkill, CodexSkillFile } from '../api/client'
 import { getProject } from '../utils/routes'
 import { Badge } from '../components/ui/badge'
@@ -7,6 +7,7 @@ import { Button } from '../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/ui/collapsible'
+import { ProjectStatsTab } from './ProjectStatsTab'
 import { cn } from '@/lib/utils'
 
 function display(value: string | null | undefined): string {
@@ -418,6 +419,7 @@ export function CodexDiagnosticsPage() {
   const [diagnostics, setDiagnostics] = useState<CodexDiagnostics | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState('runtime')
   const project = getProject()
 
   const refresh = useCallback(async () => {
@@ -470,8 +472,23 @@ export function CodexDiagnosticsPage() {
 
       {loading && !diagnostics && <p className="text-sm text-muted-foreground">Loading Codex diagnostics…</p>}
 
-      {diagnostics && (
-        <>
+      <Tabs value={diagnostics ? activeTab : 'stats'} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList className="max-w-full overflow-x-auto">
+          {diagnostics && <>
+            <TabsTrigger value="runtime"><ShieldCheck className="size-4" /> Codex runtime</TabsTrigger>
+            <TabsTrigger value="config"><FileCog className="size-4" /> Config</TabsTrigger>
+            <TabsTrigger value="instructions"><KeyRound className="size-4" /> Instructions</TabsTrigger>
+            <TabsTrigger value="skills"><Sparkles className="size-4" /> Skills</TabsTrigger>
+            <TabsTrigger value="mcp"><Server className="size-4" /> MCP</TabsTrigger>
+          </>}
+          <TabsTrigger value="stats"><Activity className="size-4" /> Stats</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="stats">
+          <ProjectStatsTab project={project} />
+        </TabsContent>
+
+        {diagnostics && <>
           {diagnostics.errors.length > 0 && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
               <div className="font-medium">Some diagnostics are unavailable</div>
@@ -480,15 +497,6 @@ export function CodexDiagnosticsPage() {
               </ul>
             </div>
           )}
-
-          <Tabs defaultValue="runtime" className="space-y-4">
-            <TabsList className="max-w-full overflow-x-auto">
-              <TabsTrigger value="runtime"><ShieldCheck className="size-4" /> Codex runtime</TabsTrigger>
-              <TabsTrigger value="config"><FileCog className="size-4" /> Config</TabsTrigger>
-              <TabsTrigger value="instructions"><KeyRound className="size-4" /> Instructions</TabsTrigger>
-              <TabsTrigger value="skills"><Sparkles className="size-4" /> Skills</TabsTrigger>
-              <TabsTrigger value="mcp"><Server className="size-4" /> MCP</TabsTrigger>
-            </TabsList>
 
             <TabsContent value="runtime">
               <Card>
@@ -630,9 +638,8 @@ export function CodexDiagnosticsPage() {
                 </CardContent>
               </Card>
             </TabsContent>
-          </Tabs>
-        </>
-      )}
+        </>}
+      </Tabs>
     </div>
   )
 }

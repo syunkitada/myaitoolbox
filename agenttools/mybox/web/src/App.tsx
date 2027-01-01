@@ -41,7 +41,7 @@ const CodexDiagnosticsPage = lazy(() => import('./pages/CodexDiagnosticsPage').t
 const WebBrowserPage = lazy(() => import('./pages/WebBrowserPage').then((m) => ({ default: m.WebBrowserPage })))
 
 // Canonical project tab sections; position in this list is the tab index.
-const TAB_SECTIONS = ['dashboard', 'browser', 'board', 'git', 'herdr', 'agent']
+const TAB_SECTIONS = ['dashboard', 'browser', 'board', 'git', 'herdr', 'project']
 const GIT_STATUS_REFRESH_INTERVAL_MS = 5000
 
 export default function App() {
@@ -256,7 +256,7 @@ export default function App() {
     { to: projectUrl('/board'), label: 'Board', icon: SquareKanban, active: pathname === projectUrl('/board') },
     { to: projectUrl('/git'), label: 'Git', icon: GitBranch, active: pathname === projectUrl('/git') },
     { to: projectUrl('/herdr'), label: 'Herdr', icon: PanelsTopLeft, active: pathname === projectUrl('/herdr') },
-    { to: projectUrl('/agent'), label: 'Project', icon: FolderGit2, active: pathname === projectUrl('/agent') },
+    { to: projectUrl('/project'), label: 'Project', icon: FolderGit2, active: pathname === projectUrl('/project') },
   ]
 
   return (
@@ -350,7 +350,7 @@ export default function App() {
             <Suspense fallback={<div className="page p-4 text-muted-foreground md:p-6">Loading…</div>}>
               <Routes>
               <Route path="/projects" element={<ProjectsPage onChanged={refreshMeta} />} />
-              <Route path="/stats" element={<StatsPage project={project} />} />
+              <Route path="/stats" element={<StatsPage />} />
               {project ? (
                 <>
                   <Route
@@ -407,10 +407,8 @@ export default function App() {
                       />
                     }
                   />
-                  <Route
-                    path="/projects/:project/agent"
-                    element={<CodexDiagnosticsPage key={project} />}
-                  />
+                  <Route path="/projects/:project/project" element={<CodexDiagnosticsPage key={project} />} />
+                  <Route path="/projects/:project/agent" element={<Navigate to={projectUrl('/project')} replace />} />
                   <Route
                     path="/projects/:project"
                     element={<Navigate to={projectUrl('/dashboard')} replace />}

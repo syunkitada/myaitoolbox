@@ -166,7 +166,8 @@ export function rememberCurrentTab() {
   const currentPath = base ? window.location.pathname.slice(base.length) : window.location.pathname
   const projectPrefix = `/projects/${encodeURIComponent(currentProject)}`
   if (currentPath.startsWith(projectPrefix)) {
-    const tabPath = currentPath.slice(projectPrefix.length) || '/dashboard'
+    const currentTabPath = currentPath.slice(projectPrefix.length) || '/dashboard'
+    const tabPath = currentTabPath === '/agent' ? '/project' : currentTabPath
     saveProjectTab(currentProject, tabPath)
   }
 }
@@ -178,7 +179,8 @@ export function setProject(project: string, navigate: (to: string) => void) {
 
   // Restore the saved tab for the target project, or fall back to /dashboard
   const tabs = getProjectTabs()
-  const tabPath = tabs[project] || '/dashboard'
+  const savedTabPath = tabs[project] || '/dashboard'
+  const tabPath = savedTabPath === '/agent' ? '/project' : savedTabPath
   navigate(`/projects/${encodeURIComponent(project)}${tabPath}`)
 }
 
