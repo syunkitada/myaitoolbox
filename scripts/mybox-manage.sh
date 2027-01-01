@@ -3,7 +3,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 ROLE="controller"
 DETACHED_CONTROLLER=0
@@ -124,7 +123,7 @@ run_supervisor() {
     trap supervisor_cleanup EXIT
     trap 'exit 0' TERM INT HUP
     write_pid_file
-    cd "$PROJECT_ROOT"
+    cd "$HOME"
 
     while :; do
         echo "==> Starting mybox on $HOST:$PORT..."
