@@ -762,6 +762,59 @@ func TestCreateCodexThreadUsesGuardianReviewerAndKeepsInitialSubscription(t *tes
 	}
 }
 
+func TestForkCodexThreadCreatesProjectScopedForkWithRequestedWorkingDirectory(t *testing.T) {
+	server, app := newTestServer(t)
+	unsubscribeFile := filepath.Join(t.TempDir(), "unsubscribed.json")
+	installConnectedFakeCodexAppServer(t, server, app.Project.Path, unsubscribeFile)
+	defer server.Shutdown()
+
+	forkCWD := filepath.Join(app.Project.Path, "nested")
+	if err := os.Mkdir(forkCWD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	forkRequestFile := filepath.Join(t.TempDir(), "fork-request.json")
+	t.Setenv("MYBOX_TEST_FORK_CWD", forkCWD)
+	t.Setenv("MYBOX_TEST_FORK_REQUEST_FILE", forkRequestFile)
+
+	recorder := do(t, server, http.MethodPost, "/api/codex/threads/thread-1/fork", map[string]string{"cwd": forkCWD}, "X-Project", app.Project.Name)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("fork Codex thread status = %d, want %d: %s", recorder.Code, http.StatusCreated, recorder.Body.String())
+	}
+	response := decode[struct {
+		ThreadID string  `json:"thread_id"`
+		CWD      *string `json:"cwd"`
+	}](t, recorder)
+	if response.ThreadID != "thread-forked" || response.CWD == nil || *response.CWD != forkCWD {
+		t.Fatalf("fork response = %+v, want thread-forked with cwd %q", response, forkCWD)
+	}
+
+	forkRequest, err := os.ReadFile(forkRequestFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{`"method":"thread/fork"`, `"threadId":"thread-1"`, `"cwd":"` + forkCWD + `"`, `"excludeTurns":true`} {
+		if !strings.Contains(string(forkRequest), expected) {
+			t.Errorf("thread/fork request does not contain %s: %s", expected, forkRequest)
+		}
+	}
+}
+
+func TestForkCodexThreadRejectsWorkingDirectoryOutsideProject(t *testing.T) {
+	server, app := newTestServer(t)
+	installFakeCodexAppServer(t, server, app.Project.Path)
+	defer server.Shutdown()
+
+	forkRequestFile := filepath.Join(t.TempDir(), "fork-request.json")
+	t.Setenv("MYBOX_TEST_FORK_REQUEST_FILE", forkRequestFile)
+	recorder := do(t, server, http.MethodPost, "/api/codex/threads/thread-1/fork", map[string]string{"cwd": t.TempDir()}, "X-Project", app.Project.Name)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("fork with outside working directory status = %d, want %d: %s", recorder.Code, http.StatusBadRequest, recorder.Body.String())
+	}
+	if _, err := os.Stat(forkRequestFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("app-server received a fork request for an outside working directory: %v", err)
+	}
+}
+
 func TestGetCodexThreadHistoryUsesStartedThreadBeforeItIsMaterialized(t *testing.T) {
 	server, app := newTestServer(t)
 	installUnmaterializedFakeCodexAppServer(t, server, app.Project.Path)
@@ -1184,6 +1237,10 @@ while IFS= read -r line; do
           printf '{"id":%s,"result":{"thread":{"id":"thread-1","cwd":"%s","status":{"type":"notLoaded"}},"approvalsReviewer":"user"}}\n' "$request_id" "$MYBOX_TEST_PROJECT"
           ;;
       esac
+      ;;
+    *'"method":"thread/fork"'*)
+      printf '%s\n' "$line" > "$MYBOX_TEST_FORK_REQUEST_FILE"
+      printf '{"id":%s,"result":{"thread":{"id":"thread-forked","cwd":"%s","status":{"type":"notLoaded"}}}}\n' "$request_id" "$MYBOX_TEST_FORK_CWD"
       ;;
     *'"method":"thread/resume"'*)
       printf '{"id":%s,"result":{"thread":{"id":"thread-1"}}}\n' "$request_id"

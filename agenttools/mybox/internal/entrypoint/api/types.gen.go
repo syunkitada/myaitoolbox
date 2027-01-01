@@ -729,6 +729,12 @@ type GetCodexThreadHistoryParams struct {
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ForkCodexThreadJSONBody defines parameters for ForkCodexThread.
+type ForkCodexThreadJSONBody struct {
+	// Cwd Optional working directory for the fork. Defaults to the source conversation directory.
+	Cwd *string `json:"cwd,omitempty"`
+}
+
 // RenameCodexThreadJSONBody defines parameters for RenameCodexThread.
 type RenameCodexThreadJSONBody struct {
 	Name string `json:"name"`
@@ -767,6 +773,9 @@ type ListTasksParams struct {
 	Status *TaskStatus `form:"status,omitempty" json:"status,omitempty"`
 	Tag    *string     `form:"tag,omitempty" json:"tag,omitempty"`
 }
+
+// ForkCodexThreadJSONRequestBody defines body for ForkCodexThread for application/json ContentType.
+type ForkCodexThreadJSONRequestBody ForkCodexThreadJSONBody
 
 // RenameCodexThreadJSONRequestBody defines body for RenameCodexThread for application/json ContentType.
 type RenameCodexThreadJSONRequestBody RenameCodexThreadJSONBody

@@ -1743,6 +1743,65 @@ func (s *Server) CreateCodexThread(w http.ResponseWriter, r *http.Request) {
 	writeJSONResponse(w, http.StatusCreated, summarizeCodexThread(response.Thread))
 }
 
+func (s *Server) ForkCodexThread(w http.ResponseWriter, r *http.Request, id string) {
+	app, err := s.getApp(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var request struct {
+		CWD string `json:"cwd"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeError(w, &httpError{status: http.StatusBadRequest, err: errors.New("invalid Codex fork request")})
+		return
+	}
+	p, err := s.codexAppServer.ensure(r.Context(), app.Project.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), codexAppServerRequestTimeout)
+	defer cancel()
+	source, err := readCodexThread(ctx, p, id, app.Project.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	cwd := source.CWD
+	if strings.TrimSpace(request.CWD) != "" {
+		cwd, err = resolveCodexWorkingDirectory(app.Project.Path, request.CWD)
+		if err != nil {
+			writeError(w, &httpError{status: http.StatusBadRequest, err: err})
+			return
+		}
+	}
+	result, err := p.request(ctx, "thread/fork", map[string]any{
+		"threadId":     id,
+		"cwd":          cwd,
+		"excludeTurns": true,
+	})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	var response struct {
+		Thread codexThreadRecord `json:"thread"`
+	}
+	if err := json.Unmarshal(result, &response); err != nil || response.Thread.ID == "" || response.Thread.ID == id || response.Thread.ParentThreadID != nil {
+		writeError(w, errors.New("codex app-server returned an invalid forked conversation"))
+		return
+	}
+	if response.Thread.CWD == "" {
+		response.Thread.CWD = cwd
+	}
+	if !codexPathWithinProject(app.Project.Path, response.Thread.CWD) {
+		writeError(w, errors.New("codex app-server returned a fork outside the current project"))
+		return
+	}
+	writeJSONResponse(w, http.StatusCreated, summarizeCodexThread(response.Thread))
+}
+
 func (s *Server) GetCodexThreadHistory(w http.ResponseWriter, r *http.Request, id string, params api.GetCodexThreadHistoryParams) {
 	app, err := s.getApp(r)
 	if err != nil {

@@ -61,6 +61,28 @@ describe('api client', () => {
     )
   })
 
+  it('forks a Codex conversation with its working directory and project scope', async () => {
+    mockFetch(201, {
+      thread_id: 'forked-thread',
+      title: 'Forked conversation',
+      preview: 'Continue from here',
+      created_at: 1,
+      updated_at: 2,
+      status: 'idle',
+      model: 'gpt-5-codex',
+      cwd: '/workspace/project/nested',
+    })
+    await api.forkCodexThread('thread/one', '/workspace/project/nested', 'project')
+    expect(globalThis.fetch).toHaveBeenCalledWith(
+      '/api/codex/threads/thread%2Fone/fork',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Project': 'project' },
+        body: JSON.stringify({ cwd: '/workspace/project/nested' }),
+      }),
+    )
+  })
+
   it('sets the approval mode for a browser session', async () => {
     mockFetch(200, { id: 'session-1', approval_mode: 'auto_safe' })
     await api.setBrowserApprovalMode('session-1', 'auto_safe')

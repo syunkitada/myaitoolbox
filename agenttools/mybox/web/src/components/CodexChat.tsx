@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
-import { ArrowLeft, Bell, BellOff, Check, ChevronDown, CirclePause, CircleX, Keyboard, Loader2, MessageCircleQuestion, MessageSquarePlus, Pencil, RefreshCw, Send, Square, Trash2, X } from 'lucide-react'
+import { ArrowLeft, Bell, BellOff, Check, ChevronDown, CirclePause, CircleX, GitFork, Keyboard, Loader2, MessageCircleQuestion, MessageSquarePlus, Pencil, RefreshCw, Send, Square, Trash2, X } from 'lucide-react'
 import { api, type CodexSkill, type CodexThread, type Project } from '../api/client'
 import { codexThreadWsUrl, encodePath, getBasePath, projectUrlFor } from '../utils/routes'
 import { Button } from './ui/button'
@@ -1225,6 +1225,7 @@ export function CodexChat({
   const [historyLoading, setHistoryLoading] = useState(false)
   const [refreshingHistory, setRefreshingHistory] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [forkingThread, setForkingThread] = useState(false)
   const [renamingThread, setRenamingThread] = useState(false)
   const [deletingThreadId, setDeletingThreadId] = useState<string | null>(null)
   const [deletingAllThreads, setDeletingAllThreads] = useState(false)
@@ -2048,7 +2049,7 @@ export function CodexChat({
   }, [clearAsyncQuestionReplies])
 
   const createThread = useCallback(async (initialPrompt?: { type: 'plan_handoff'; text: string; cwd?: string }) => {
-    if (creating) return
+    if (creating || forkingThread) return
     setCreating(true)
     setError(null)
     setConversationUnavailable(false)
@@ -2071,7 +2072,7 @@ export function CodexChat({
     } finally {
       setCreating(false)
     }
-  }, [creating, openThread, project])
+  }, [creating, forkingThread, openThread, project])
 
   const rememberRecentCommand = useCallback((commandId: string) => {
     if (!CODEX_COMMANDS.some((command) => command.id === commandId)) return
@@ -2402,6 +2403,22 @@ export function CodexChat({
     }
   }, [project, prompt, renamingThread, selectedThread])
 
+  const forkSelectedThread = useCallback(async () => {
+    if (!selectedThread || forkingThread || creating || deletingAllThreads) return
+    setForkingThread(true)
+    setError(null)
+    setConversationUnavailable(false)
+    try {
+      const thread = await api.forkCodexThread(selectedThread.thread_id, workingDirectory || undefined, project)
+      setThreads((current) => [thread, ...current.filter((entry) => entry.thread_id !== thread.thread_id)])
+      await openThread(thread)
+    } catch (forkError) {
+      setError(forkError instanceof Error ? forkError.message : String(forkError))
+    } finally {
+      setForkingThread(false)
+    }
+  }, [creating, deletingAllThreads, forkingThread, openThread, project, selectedThread, workingDirectory])
+
   const deleteThread = useCallback(async (thread: CodexThread) => {
     if (deletingThreadId) return
     const accepted = await confirm(
@@ -2422,7 +2439,7 @@ export function CodexChat({
   }, [confirm, deletingThreadId, project, removeDeletedThread])
 
   const deleteAllThreads = useCallback(async () => {
-    if (deletingAllThreads || deletingThreadId !== null || creating) return
+    if (deletingAllThreads || deletingThreadId !== null || creating || forkingThread) return
     const accepted = await confirm(
       'このプロジェクトのCodex会話をすべて完全に削除しますか？\nアーカイブ済みと派生会話も対象です。この操作は取り消せません。',
     )
@@ -2446,7 +2463,7 @@ export function CodexChat({
       dispatchCodexSessionsDeleted(project, deletedThreadIds)
       await loadThreads(true)
     }
-  }, [confirm, creating, deletingAllThreads, deletingThreadId, loadThreads, project])
+  }, [confirm, creating, deletingAllThreads, deletingThreadId, forkingThread, loadThreads, project])
 
   const compactThread = useCallback(() => {
     const socket = socketRef.current
@@ -2729,7 +2746,7 @@ export function CodexChat({
           >
             {codexNotificationsEnabled ? <Bell /> : <BellOff />}
           </Button>
-          <Button size="xs" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating || deletingAllThreads} aria-label="新しいCodex会話">
+          <Button size="xs" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating || forkingThread || deletingAllThreads} aria-label="新しいCodex会話">
             {creating ? <Loader2 className="mr-1 size-3 animate-spin" /> : <MessageSquarePlus className="mr-1 size-3" />}
             新規
           </Button>
@@ -2738,7 +2755,7 @@ export function CodexChat({
             variant="ghost"
             className="shrink-0 cursor-pointer text-destructive hover:text-destructive"
             onClick={() => void deleteAllThreads()}
-            disabled={listLoading || creating || deletingThreadId !== null || deletingAllThreads}
+            disabled={listLoading || creating || forkingThread || deletingThreadId !== null || deletingAllThreads}
             aria-label="プロジェクトのCodex会話をすべて削除"
             title="アーカイブ済みを含む、このプロジェクトのCodex会話をすべて完全に削除"
           >
@@ -2751,7 +2768,7 @@ export function CodexChat({
         </div>
         {error && <div role="alert" className="m-3 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
           <span className="min-w-0 flex-1">{error}</span>
-          {conversationUnavailable && <Button size="xs" variant="outline" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating}>新しい会話を作成</Button>}
+          {conversationUnavailable && <Button size="xs" variant="outline" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating || forkingThread}>新しい会話を作成</Button>}
         </div>}
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {listLoading && threads.length === 0 ? (
@@ -2806,7 +2823,7 @@ export function CodexChat({
             <Button size="icon-xs" variant="ghost" className="cursor-pointer" onClick={() => void loadThreads()} disabled={listLoading} aria-label="セッション状態を更新" title="セッション状態を更新">
               <Loader2 className={cn('size-3.5', listLoading && 'animate-spin')} />
             </Button>
-            <Button size="icon-xs" variant="ghost" className="cursor-pointer" onClick={() => void createThread()} disabled={creating} aria-label="新しいCodex会話" title="新しいCodex会話">
+            <Button size="icon-xs" variant="ghost" className="cursor-pointer" onClick={() => void createThread()} disabled={creating || forkingThread} aria-label="新しいCodex会話" title="新しいCodex会話">
               {creating ? <Loader2 className="size-3.5 animate-spin" /> : <MessageSquarePlus className="size-3.5" />}
             </Button>
           </div>
@@ -2885,6 +2902,17 @@ export function CodexChat({
         >
           {codexNotificationsEnabled ? <Bell /> : <BellOff />}
         </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="shrink-0 cursor-pointer"
+          onClick={() => void forkSelectedThread()}
+          disabled={forkingThread || creating || deletingAllThreads || deletingThreadId !== null}
+          aria-label="会話をフォーク"
+          title="この会話をフォークして新しい会話を開く"
+        >
+          {forkingThread ? <Loader2 className="animate-spin" /> : <GitFork />}
+        </Button>
         {connected && <Button
           size="icon-xs"
           variant="ghost"
@@ -2920,7 +2948,7 @@ export function CodexChat({
       )}
       {error && !writerConflict && <div role="alert" className="mx-2 mt-2 flex flex-wrap items-center gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-xs text-red-700">
         <span className="min-w-0 flex-1">{error}</span>
-        {conversationUnavailable && <Button size="xs" variant="outline" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating}>新しい会話を作成</Button>}
+        {conversationUnavailable && <Button size="xs" variant="outline" className="shrink-0 cursor-pointer" onClick={() => void createThread()} disabled={creating || forkingThread}>新しい会話を作成</Button>}
       </div>}
       <div
         ref={scrollRef}
@@ -3198,7 +3226,7 @@ export function CodexChat({
                 variant="outline"
                 size="xs"
                 className="min-h-8 cursor-pointer justify-start px-2 text-xs"
-                disabled={creating}
+                disabled={creating || forkingThread}
                 onClick={() => {
                   setCommandPaletteOpen(false)
                   void createThread()

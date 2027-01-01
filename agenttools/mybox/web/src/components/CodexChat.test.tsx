@@ -12,6 +12,7 @@ vi.mock('../api/client', () => ({
     listCodexThreads: vi.fn(),
     deleteAllCodexThreads: vi.fn(),
     createCodexThread: vi.fn(),
+    forkCodexThread: vi.fn(),
     getCodexThreadHistory: vi.fn(),
     deleteCodexThread: vi.fn(),
     getCodexDiagnostics: vi.fn(),
@@ -801,6 +802,42 @@ describe('CodexChat', () => {
     await act(async () => socket?.emit({ type: 'prompt_started', request_id: newThreadPromptRequestId }))
     await waitFor(() => expect(onThreadSelected).toHaveBeenLastCalledWith('thread-2'))
     await waitFor(() => expect(screen.queryByTestId('codex-command-palette')).not.toBeInTheDocument())
+  })
+
+  it('forks the selected conversation and opens the fork with its working directory', async () => {
+    const forkedThread = {
+      ...threads[0],
+      thread_id: 'thread-forked',
+      title: 'Forked conversation',
+      preview: 'Improve the agent panel',
+    }
+    vi.mocked(api.forkCodexThread).mockResolvedValue(forkedThread)
+    renderCodexChat()
+    await selectThread()
+    await screen.findByText(/I will update the/)
+
+    vi.mocked(api.getCodexThreadHistory).mockImplementation(async (threadId) => ({
+      thread: threadId === forkedThread.thread_id ? forkedThread : threads[0],
+      turns: [{
+        id: 'turn-forked',
+        status: 'completed',
+        items: [{ id: 'forked-message', type: 'agentMessage', text: 'Continue from the fork.' }],
+      }],
+      next_cursor: null,
+    }))
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '会話をフォーク' }))
+    })
+
+    await waitFor(() => expect(api.forkCodexThread).toHaveBeenCalledWith(
+      'thread-1',
+      '/workspace/demo/task-dir',
+      'demo',
+    ))
+    expect(await screen.findByText('Continue from the fork.')).toBeInTheDocument()
+    expect(screen.getByTestId('codex-session-thread-forked')).toHaveAttribute('aria-current', 'true')
+    expect(api.getCodexThreadHistory).toHaveBeenLastCalledWith('thread-forked', { limit: 50 }, 'demo')
   })
 
   it('sends approval responses through the app-server socket', async () => {

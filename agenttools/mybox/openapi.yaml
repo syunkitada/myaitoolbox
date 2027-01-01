@@ -1244,6 +1244,35 @@ paths:
                     type: boolean
         "404":
           description: Conversation not found in the current project
+  /api/codex/threads/{id}/fork:
+    post:
+      operationId: forkCodexThread
+      summary: Fork a Codex conversation in the current project
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cwd:
+                  type: string
+                  description: Optional working directory for the fork. Defaults to the source conversation directory.
+      responses:
+        "201":
+          description: Forked conversation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodexThread"
+        "404":
+          description: Source conversation not found in the current project
   /api/codex/threads/{id}/stream:
     get:
       operationId: streamCodexThread

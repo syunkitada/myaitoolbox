@@ -870,6 +870,14 @@ export const api = {
   createCodexThread: (project?: string) =>
     request<CodexThread>('POST', '/api/codex/threads', {}, project),
 
+  forkCodexThread: (threadId: string, cwd?: string, project?: string) =>
+    request<CodexThread>(
+      'POST',
+      `/api/codex/threads/${encodeURIComponent(threadId)}/fork`,
+      cwd ? { cwd } : {},
+      project,
+    ),
+
   getCodexThreadHistory: (threadId: string, options: { cursor?: string; limit?: number } = {}, project?: string) =>
     request<CodexThreadHistory>(
       'GET',

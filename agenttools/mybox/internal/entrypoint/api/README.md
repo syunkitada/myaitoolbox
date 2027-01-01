@@ -6,6 +6,6 @@
 
 | パス | 役割 |
 | --- | --- |
-| [`server.gen.go`](./server.gen.go) | OpenAPI定義から生成されたEchoサーバーの型・ルーティング補助。 |
-| [`types.gen.go`](./types.gen.go) | OpenAPI定義から生成されたリクエスト・レスポンス型。 |
+| [`server.gen.go`](./server.gen.go) | OpenAPI定義から生成されたEchoサーバーの型・ルーティング補助。Codex会話のフォークAPIを含む。 |
+| [`types.gen.go`](./types.gen.go) | OpenAPI定義から生成されたリクエスト・レスポンス型。Codex会話のフォークAPIを含む。 |
 | [`generate.go`](./generate.go) | `openapi.yaml` から上記生成ファイルを再生成する `go generate` 定義。 |
