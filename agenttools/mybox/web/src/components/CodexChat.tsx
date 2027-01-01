@@ -118,6 +118,10 @@ function readCodexWorkingDirectoryOverride(project: string, threadId: string): s
   }
 }
 
+export function getCodexThreadWorkingDirectory(project: string, thread: Pick<CodexThread, 'thread_id' | 'cwd'>): string {
+  return readCodexWorkingDirectoryOverride(project, thread.thread_id) ?? thread.cwd ?? ''
+}
+
 function writeCodexWorkingDirectoryOverride(project: string, threadId: string, cwd: string): void {
   try {
     window.localStorage.setItem(codexWorkingDirectoryStorageKey(project, threadId), cwd)

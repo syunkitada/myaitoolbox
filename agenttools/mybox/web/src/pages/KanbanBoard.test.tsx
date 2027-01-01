@@ -8,6 +8,7 @@ import { api, ApiError, FileContent, HerdrOverview, Task } from '../api/client'
 vi.mock('../api/client', () => ({
   ApiError: class ApiError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status } },
   api: {
+    listProjects: vi.fn(),
     listTasks: vi.fn(),
     getHerdrOverview: vi.fn(),
     startTaskAgent: vi.fn(),
@@ -48,6 +49,7 @@ const tasks: Task[] = [
 
 describe('KanbanBoard', () => {
   beforeEach(() => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ name: 'test', path: '/workspace/test' }])
     vi.mocked(api.listTasks).mockResolvedValue(tasks)
     vi.mocked(api.getHerdrOverview).mockResolvedValue({
       available: false,
@@ -63,6 +65,7 @@ describe('KanbanBoard', () => {
   afterEach(() => {
     vi.useRealTimers()
     localStorage.removeItem('mybox.board.displayMode')
+    localStorage.removeItem('mybox.codex.working-directory.v1:test:thread-1')
   })
 
   it('switches between task titles and directory names and persists the choice', async () => {
@@ -401,6 +404,98 @@ describe('KanbanBoard', () => {
     expect(within(card).getByTestId('task-working-directory')).toHaveAttribute('title', '/workspace/project/task-dir')
   })
 
+  it('shows the linked Codex chat working directory instead of the agent directory', async () => {
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: '20260929_linked-agent', title: 'Linked agent task', status: 'doing', project: 'test' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/20260929_linked-agent/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test', cwd: '/home/owner/workspaces/myaitoolbox' }],
+      truncated: false,
+    })
+
+    renderBoard({
+      available: true,
+      workspaces: [],
+      tabs: [],
+      panes: [],
+      agents: [{
+        name: 'f20260929_linked-agent',
+        status: 'working',
+        workspace_id: 'w1',
+        pane_id: 'w1:p1',
+        cwd: '/home/owner/workspaces',
+      }],
+    }, '/projects/test/board')
+
+    const card = (await screen.findByText('Linked agent task')).closest('.board-card') as HTMLElement
+    await waitFor(() => expect(within(card).getByTestId('task-working-directory')).toHaveAttribute('title', '/home/owner/workspaces/myaitoolbox'))
+    expect(within(card).getByTestId('task-working-directory')).toHaveTextContent('Chat: /home/owner/workspaces/myaitoolbox')
+  })
+
+  it('opens the linked chat in the longest matching project from its working directory', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([
+      { name: 'workspaces', path: '/home/owner/workspaces' },
+      { name: 'myaitoolbox', path: '/home/owner/workspaces/myaitoolbox' },
+      { name: 'myaitoolbox-old', path: '/home/owner/workspaces/myaitoolbox-old' },
+    ])
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Parent project task', status: 'todo', project: 'workspaces' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test', cwd: '/home/owner/workspaces/myaitoolbox/.' }],
+      truncated: false,
+    })
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/workspaces/board', onOpenCodexSession)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open chat in project myaitoolbox from working directory /home/owner/workspaces/myaitoolbox/.' }))
+
+    expect(onOpenCodexSession).toHaveBeenCalledWith('myaitoolbox', 'thread-1')
+  })
+
+  it('keeps the chat working directory non-clickable when no registered project contains it', async () => {
+    vi.mocked(api.listProjects).mockResolvedValue([{ name: 'unrelated', path: '/workspace/unrelated' }])
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Unmatched task', status: 'todo', project: 'workspaces' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test', cwd: '/home/owner/workspaces/myaitoolbox' }],
+      truncated: false,
+    })
+    const onOpenCodexSession = vi.fn()
+    renderBoard(undefined, '/projects/workspaces/board', onOpenCodexSession)
+
+    const workingDirectory = await screen.findByTestId('task-working-directory')
+
+    expect(workingDirectory.tagName).toBe('DIV')
+    expect(onOpenCodexSession).not.toHaveBeenCalled()
+  })
+
+  it('shows a Codex chat working directory override saved by the chat view', async () => {
+    localStorage.setItem('mybox.codex.working-directory.v1:test:thread-1', '/workspace/project/chat-override')
+    vi.mocked(api.listTasks).mockResolvedValue([{ id: 't1', title: 'Todo item', status: 'todo', project: 'test' }])
+    vi.mocked(api.getFileContent).mockResolvedValue({
+      path: '_tasks/t1/metadata.json',
+      content: '{"agent_kind":"codex","session_id":"thread-1"}',
+    })
+    vi.mocked(api.listCodexThreads).mockResolvedValue({
+      threads: [{ thread_id: 'thread-1', title: 'Task chat', preview: '', created_at: 1, updated_at: 1, status: 'idle', model: 'test', cwd: '/workspace/project/thread-cwd' }],
+      truncated: false,
+    })
+
+    renderBoard(undefined, '/projects/test/board')
+
+    const card = (await screen.findByText('Todo item')).closest('.board-card') as HTMLElement
+    await waitFor(() => expect(within(card).getByTestId('task-working-directory')).toHaveAttribute('title', '/workspace/project/chat-override'))
+    expect(within(card).getByTestId('task-working-directory')).toHaveTextContent('Chat: /workspace/project/chat-override')
+  })
+
   it('does not show an agent status when no agent is linked to the task', async () => {
     const taskWithoutAgent: Task = {
       id: '20260929_unlinked-agent',
@@ -490,7 +585,7 @@ describe('KanbanBoard', () => {
     await screen.findByText('Todo item')
 
     const card = screen.getByText('Todo item').closest('.board-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: '' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Actions for task t1' }))
     fireEvent.click(within(card).getByRole('button', { name: 'Archive' }))
 
     const dialog = await screen.findByTestId('app-dialog')
@@ -511,7 +606,7 @@ describe('KanbanBoard', () => {
     await screen.findByText('Todo item')
 
     const card = screen.getByText('Todo item').closest('.board-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: '' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Actions for task t1' }))
     fireEvent.click(within(card).getByRole('button', { name: 'Archive' }))
 
     const dialog = await screen.findByTestId('app-dialog')
@@ -531,7 +626,7 @@ describe('KanbanBoard', () => {
     await screen.findByText('Todo item')
 
     const card = screen.getByText('Todo item').closest('.board-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: '' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Actions for task t1' }))
     fireEvent.click(within(card).getByRole('button', { name: 'Archive' }))
 
     const dialog = await screen.findByTestId('app-dialog')
@@ -547,7 +642,7 @@ describe('KanbanBoard', () => {
     await screen.findByText('Todo item')
 
     const card = screen.getByText('Todo item').closest('.board-card') as HTMLElement
-    fireEvent.click(within(card).getByRole('button', { name: '' }))
+    fireEvent.click(within(card).getByRole('button', { name: 'Actions for task t1' }))
     fireEvent.click(within(card).getByRole('button', { name: 'Delete' }))
 
     const dialog = await screen.findByTestId('app-dialog')

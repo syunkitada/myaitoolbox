@@ -9,15 +9,15 @@ import {
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import { ApiError, HerdrOverview, Task, TaskStatus, api } from '../api/client'
-import { appUrl, dirName, encodePath, getProject, projectUrl, projectUrlFor } from '../utils/routes'
+import { ApiError, HerdrOverview, Project, Task, TaskStatus, api } from '../api/client'
+import { appUrl, encodePath, getProject, projectUrl, projectUrlFor } from '../utils/routes'
 import { Button } from '../components/ui/button'
 import { NewTaskDialog } from '../components/NewTaskDialog'
 import { useDialogs } from '../components/AppDialogs'
-import { CodexThreadStatus } from '../components/CodexChat'
+import { CodexThreadStatus, getCodexThreadWorkingDirectory } from '../components/CodexChat'
 import { Archive, ListPlus, MoreVertical, ExternalLink, Trash2, Ticket, MessageSquareText, FileText, FolderOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { DueBadge, PendingBadge, ProjectBadge, TagBadge } from '../components/badges'
+import { DueBadge, PendingBadge, TagBadge } from '../components/badges'
 import { StatusBadge } from '../components/herdr-status'
 import { TaskProgress } from '../components/TaskProgress'
 import { extractMarkdownTaskProgress } from '../utils/markdown'
@@ -40,6 +40,8 @@ const WAITING_STATUSES: TaskStatus[] = [
   'awaiting_dependency',
   'awaiting_review',
 ]
+
+type TaskChatThreadInfo = { status: string; workingDirectory: string }
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   todo: 'To do',
@@ -103,21 +105,50 @@ function isRetryableTaskMetadataError(error: unknown): boolean {
   return error.status >= 500 || error.status === 408 || error.status === 429 || error.status < 400
 }
 
+function normalizeAbsoluteDirectory(path: string): string | null {
+  const slashed = path.trim().replace(/\\/gu, '/')
+  const drive = slashed.match(/^([A-Za-z]:)(?:\/|$)/u)
+  if (!slashed.startsWith('/') && !drive) return null
+  const prefix = drive ? `${drive[1]}/` : '/'
+  const rest = drive ? slashed.slice(drive[0].length) : slashed.replace(/^\/+/, '')
+  const segments: string[] = []
+  for (const segment of rest.split('/')) {
+    if (!segment || segment === '.') continue
+    if (segment === '..') segments.pop()
+    else segments.push(segment)
+  }
+  return `${prefix}${segments.join('/')}`
+}
+
+function projectForWorkingDirectory(cwd: string, projects: readonly Project[]): Project | undefined {
+  const target = normalizeAbsoluteDirectory(cwd)
+  if (!target) return undefined
+  return projects
+    .filter((project) => {
+      const root = normalizeAbsoluteDirectory(project.path)
+      return root !== null && (target === root || target.startsWith(root.endsWith('/') ? root : `${root}/`))
+    })
+    .sort((a, b) => (normalizeAbsoluteDirectory(b.path)?.length ?? 0) - (normalizeAbsoluteDirectory(a.path)?.length ?? 0))[0]
+}
+
 interface TaskCardProps {
   task: Task
   chatStatus?: string
+  chatWorkingDirectory?: string
+  chatWorkingDirectoryProject?: string
+  chatThreadId?: string
   displayMode: 'directory' | 'title'
   herdrOverview?: HerdrOverview | null
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
   onStartChat: (task: Task) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
   onPreview: (task: Task) => void
-  showProject?: boolean
   readonly?: boolean
 }
 
-function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArchive, onDelete, onStartChat, onPreview, showProject, readonly }: TaskCardProps) {
+function TaskCard({ task, chatStatus, chatWorkingDirectory, chatWorkingDirectoryProject, chatThreadId, displayMode, herdrOverview, onOpen, onArchive, onDelete, onStartChat, onOpenCodexSession, onPreview, readonly }: TaskCardProps) {
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: task.id,
     data: { task },
@@ -132,6 +163,7 @@ function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArch
   const agent = herdrOverview?.available
     ? herdrOverview.agents.find((candidate) => candidate.name === taskAgentName(`_tasks/${task.id}/task.md`))
     : undefined
+  const workingDirectory = chatWorkingDirectory || agent?.cwd
   const taskProgress = extractMarkdownTaskProgress(task.body ?? '')
   const jiraUrl = safeExternalUrl(task.jira_url)
   const slackUrl = safeExternalUrl(task.slack_url)
@@ -258,7 +290,6 @@ function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArch
         <Button variant="outline" size="xs" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onPreview(task) }}><FileText className="mr-1 h-3 w-3" />task.md</Button>
       </div>
       <div className="board-card-meta mt-1.5 flex flex-wrap gap-1">
-        {showProject && task.project && <ProjectBadge>{task.project}</ProjectBadge>}
         {agent && (
           <span data-testid="task-agent-status" title={`Agent ${agent.name}`}>
             <StatusBadge status={agent.status} />
@@ -270,10 +301,26 @@ function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArch
           <TagBadge key={t}>{t}</TagBadge>
         ))}
       </div>
-      {agent?.cwd && (
-        <div className="mt-1.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={agent.cwd} data-testid="task-working-directory">
+      {workingDirectory && chatWorkingDirectoryProject && chatThreadId && onOpenCodexSession ? (
+        <button
+          type="button"
+          className="mt-1.5 flex min-w-0 items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground"
+          title={workingDirectory}
+          aria-label={`Open chat in project ${chatWorkingDirectoryProject} from working directory ${workingDirectory}`}
+          data-testid="task-working-directory"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation()
+            onOpenCodexSession(chatWorkingDirectoryProject, chatThreadId)
+          }}
+        >
           <FolderOpen className="size-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{dirName(agent.cwd)}</span>
+          <span className="truncate">Chat: {workingDirectory}</span>
+        </button>
+      ) : workingDirectory && (
+        <div className="mt-1.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground" title={workingDirectory} aria-label={`${chatWorkingDirectory ? 'Chat' : 'Agent'} working directory: ${workingDirectory}`} data-testid="task-working-directory">
+          <FolderOpen className="size-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{chatWorkingDirectory ? 'Chat' : 'Agent'}: {workingDirectory}</span>
         </div>
       )}
       {hasPendingMetadata && (
@@ -288,10 +335,14 @@ function TaskCard({ task, chatStatus, displayMode, herdrOverview, onOpen, onArch
 
 interface ColumnProps {
   displayMode: 'directory' | 'title'
+  currentProjectName: string
+  projects: readonly Project[]
   status: TaskStatus
   label: string
   tasks: Task[]
   chatStatuses: Readonly<Record<string, string>>
+  chatWorkingDirectories: Readonly<Record<string, string>>
+  chatSessionIds: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
@@ -300,6 +351,7 @@ interface ColumnProps {
   archivingAll?: boolean
   onDelete?: (task: Task) => void
   onStartChat: (task: Task) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
   onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
@@ -307,10 +359,14 @@ interface ColumnProps {
 
 function Column({
   displayMode,
+  currentProjectName,
+  projects,
   status,
   label,
   tasks,
   chatStatuses,
+  chatWorkingDirectories,
+  chatSessionIds,
   herdrOverview,
   herdrOverviews,
   onOpen,
@@ -319,6 +375,7 @@ function Column({
   archivingAll,
   onDelete,
   onStartChat,
+  onOpenCodexSession,
   onPreview,
   showProject,
   readonly,
@@ -358,14 +415,17 @@ function Column({
             key={`${t.project ?? ''}/${t.id}`}
             task={t}
             chatStatus={chatStatuses[t.project ? `${t.project}/${t.id}` : t.id]}
+            chatWorkingDirectory={chatWorkingDirectories[`${t.project || currentProjectName}/${t.id}`]}
+            chatWorkingDirectoryProject={projectForWorkingDirectory(chatWorkingDirectories[`${t.project || currentProjectName}/${t.id}`] ?? '', projects)?.name}
+            chatThreadId={chatSessionIds[`${t.project || currentProjectName}/${t.id}`]}
             displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[t.project ?? ''] : herdrOverview}
             onOpen={onOpen}
             onArchive={onArchive}
             onDelete={onDelete}
             onStartChat={onStartChat}
+            onOpenCodexSession={onOpenCodexSession}
             onPreview={onPreview}
-            showProject={showProject}
             readonly={readonly}
           />
         ))}
@@ -381,15 +441,20 @@ function Column({
 
 interface WaitingSectionProps {
   displayMode: 'directory' | 'title'
+  currentProjectName: string
+  projects: readonly Project[]
   status: TaskStatus
   tasks: Task[]
   chatStatuses: Readonly<Record<string, string>>
+  chatWorkingDirectories: Readonly<Record<string, string>>
+  chatSessionIds: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
   onStartChat: (task: Task) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
   onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
@@ -397,15 +462,20 @@ interface WaitingSectionProps {
 
 function WaitingSection({
   displayMode,
+  currentProjectName,
+  projects,
   status,
   tasks,
   chatStatuses,
+  chatWorkingDirectories,
+  chatSessionIds,
   herdrOverview,
   herdrOverviews,
   onOpen,
   onArchive,
   onDelete,
   onStartChat,
+  onOpenCodexSession,
   onPreview,
   showProject,
   readonly,
@@ -432,14 +502,17 @@ function WaitingSection({
             key={`${task.project ?? ''}/${task.id}`}
             task={task}
             chatStatus={chatStatuses[task.project ? `${task.project}/${task.id}` : task.id]}
+            chatWorkingDirectory={chatWorkingDirectories[`${task.project || currentProjectName}/${task.id}`]}
+            chatWorkingDirectoryProject={projectForWorkingDirectory(chatWorkingDirectories[`${task.project || currentProjectName}/${task.id}`] ?? '', projects)?.name}
+            chatThreadId={chatSessionIds[`${task.project || currentProjectName}/${task.id}`]}
             displayMode={displayMode}
             herdrOverview={showProject ? herdrOverviews?.[task.project ?? ''] : herdrOverview}
             onOpen={onOpen}
             onArchive={onArchive}
             onDelete={onDelete}
             onStartChat={onStartChat}
+            onOpenCodexSession={onOpenCodexSession}
             onPreview={onPreview}
-            showProject={showProject}
             readonly={readonly}
           />
         ))}
@@ -455,14 +528,19 @@ function WaitingSection({
 
 interface WaitingColumnProps {
   displayMode: 'directory' | 'title'
+  currentProjectName: string
+  projects: readonly Project[]
   tasksByStatus: Readonly<Record<TaskStatus, Task[]>>
   chatStatuses: Readonly<Record<string, string>>
+  chatWorkingDirectories: Readonly<Record<string, string>>
+  chatSessionIds: Readonly<Record<string, string>>
   herdrOverview?: HerdrOverview | null
   herdrOverviews?: Readonly<Record<string, HerdrOverview>>
   onOpen: (task: Task) => void
   onArchive?: (task: Task) => void
   onDelete?: (task: Task) => void
   onStartChat: (task: Task) => void
+  onOpenCodexSession?: (project: string, threadId: string) => void
   onPreview: (task: Task) => void
   showProject?: boolean
   readonly?: boolean
@@ -470,14 +548,19 @@ interface WaitingColumnProps {
 
 function WaitingColumn({
   displayMode,
+  currentProjectName,
+  projects,
   tasksByStatus,
   chatStatuses,
+  chatWorkingDirectories,
+  chatSessionIds,
   herdrOverview,
   herdrOverviews,
   onOpen,
   onArchive,
   onDelete,
   onStartChat,
+  onOpenCodexSession,
   onPreview,
   showProject,
   readonly,
@@ -500,7 +583,11 @@ function WaitingColumn({
             key={status}
             status={status}
             tasks={tasksByStatus[status]}
+            currentProjectName={currentProjectName}
+            projects={projects}
             chatStatuses={chatStatuses}
+            chatWorkingDirectories={chatWorkingDirectories}
+            chatSessionIds={chatSessionIds}
             displayMode={displayMode}
             herdrOverview={herdrOverview}
             herdrOverviews={herdrOverviews}
@@ -508,6 +595,7 @@ function WaitingColumn({
             onArchive={onArchive}
             onDelete={onDelete}
             onStartChat={onStartChat}
+            onOpenCodexSession={onOpenCodexSession}
             onPreview={onPreview}
             showProject={showProject}
             readonly={readonly}
@@ -527,6 +615,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
     }
   })
   const [tasks, setTasks] = useState<Task[]>([])
+  const [registeredProjects, setRegisteredProjects] = useState<Project[]>([])
   const taskLoadSequenceRef = useRef(0)
   const [globalHerdrOverviews, setGlobalHerdrOverviews] = useState<Record<string, HerdrOverview>>({})
   const [error, setError] = useState<string | null>(null)
@@ -538,6 +627,7 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   const [taskChatThreads, setTaskChatThreads] = useState<Record<string, string>>({})
   const [taskChatSessionIds, setTaskChatSessionIds] = useState<Record<string, string>>({})
   const [taskChatStatuses, setTaskChatStatuses] = useState<Record<string, string>>({})
+  const [taskChatWorkingDirectories, setTaskChatWorkingDirectories] = useState<Record<string, string>>({})
   const taskChatThreadsRef = useRef<Record<string, string>>({})
   const taskChatRequestsRef = useRef<Map<string, Promise<string>>>(new Map())
   const taskMetadataRequestsRef = useRef<Map<string, Promise<Record<string, unknown>>>>(new Map())
@@ -545,6 +635,17 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
   const { confirm } = useDialogs()
   const currentProject = getProject()
   const isGlobal = !currentProject  // プロジェクト未選択 = 全プロジェクト横断モード
+  useEffect(() => {
+    let cancelled = false
+    void api.listProjects().then((projects) => {
+      if (!cancelled) setRegisteredProjects(projects)
+    }).catch(() => {
+      if (!cancelled) setRegisteredProjects([])
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const globalProjects = useMemo(
     () =>
       Array.from(
@@ -795,38 +896,48 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
       }
 
       try {
-        const projectStatuses = await Promise.all(Array.from(sessionsByProject, async ([project, sessions]) => {
+        const projectResults: Array<Array<readonly [string, TaskChatThreadInfo]>> = await Promise.all(Array.from(sessionsByProject, async ([project, sessions]) => {
           try {
             const result = await api.listCodexThreads(project)
-            const statusByThread = new Map(result.threads.map((thread) => [thread.thread_id, thread.status]))
-            const statuses = sessions.flatMap(([taskKey, sessionId]) => {
-              const status = statusByThread.get(sessionId)
-              return status ? [[taskKey, status] as const] : []
+            const threadById = new Map(result.threads.map((thread) => [thread.thread_id, thread]))
+            const listedTasks: Array<readonly [string, TaskChatThreadInfo]> = sessions.flatMap(([taskKey, sessionId]) => {
+              const thread = threadById.get(sessionId)
+              if (!thread) return []
+              return [[taskKey, {
+                status: thread.status,
+                workingDirectory: getCodexThreadWorkingDirectory(project, thread),
+              }] as const]
             })
-            if (!result.truncated) return statuses
+            if (!result.truncated) return listedTasks
 
-            const listedTaskKeys = new Set(statuses.map(([taskKey]) => taskKey))
+            const listedTaskKeys = new Set(listedTasks.map(([taskKey]) => taskKey))
             const missingSessions = sessions.filter(([taskKey]) => !listedTaskKeys.has(taskKey))
-            const fallbackStatuses = await Promise.all(missingSessions.map(async ([taskKey, sessionId]) => {
+            const fallbackThreads = await Promise.all(missingSessions.map(async ([taskKey, sessionId]) => {
               try {
                 const history = await api.getCodexThreadHistory(sessionId, { limit: 1 }, project)
-                return history.thread.status ? [taskKey, history.thread.status] as const : null
+                return [taskKey, {
+                  status: history.thread.status,
+                  workingDirectory: getCodexThreadWorkingDirectory(project, history.thread),
+                }] as const
               } catch {
                 return null
               }
             }))
-            return [...statuses, ...fallbackStatuses.filter((entry): entry is readonly [string, string] => entry !== null)]
+            return [...listedTasks, ...fallbackThreads.filter((entry): entry is readonly [string, TaskChatThreadInfo] => entry !== null)]
           } catch {
             return []
           }
         }))
         if (!cancelled) {
-          const statuses = Object.fromEntries(projectStatuses.flat())
+          const results = projectResults.flat()
+          const statuses = Object.fromEntries(results.flatMap(([taskKey, result]) => result.status ? [[taskKey, result.status] as const] : []))
+          const workingDirectories = Object.fromEntries(results.flatMap(([taskKey, result]) => result.workingDirectory ? [[taskKey, result.workingDirectory] as const] : []))
           for (const [taskKey, status] of Object.entries(statuses)) {
             const taskId = taskKey.slice(taskKey.indexOf('/') + 1)
             statuses[taskId] = status
           }
           setTaskChatStatuses(statuses)
+          setTaskChatWorkingDirectories(workingDirectories)
         }
       } finally {
         refreshing = false
@@ -1070,11 +1181,16 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           {(['todo', 'doing'] as const).map((status) => (
             <Column
               displayMode={displayMode}
+              currentProjectName={currentProject}
+              projects={registeredProjects}
+              onOpenCodexSession={onOpenCodexSession}
               key={status}
               status={status}
               label={STATUS_LABELS[status]}
               tasks={tasksByStatus[status]}
               chatStatuses={taskChatStatuses}
+              chatWorkingDirectories={taskChatWorkingDirectories}
+              chatSessionIds={taskChatSessionIds}
               herdrOverview={herdrOverview}
               herdrOverviews={globalHerdrOverviews}
               onOpen={handleOpen}
@@ -1088,8 +1204,13 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           ))}
           <WaitingColumn
             displayMode={displayMode}
+            currentProjectName={currentProject}
+            projects={registeredProjects}
+            onOpenCodexSession={onOpenCodexSession}
             tasksByStatus={tasksByStatus}
             chatStatuses={taskChatStatuses}
+            chatWorkingDirectories={taskChatWorkingDirectories}
+            chatSessionIds={taskChatSessionIds}
             herdrOverview={herdrOverview}
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
@@ -1102,10 +1223,15 @@ export function KanbanBoard({ herdrOverview, onOpenCodexSession }: { herdrOvervi
           />
           <Column
             displayMode={displayMode}
+            currentProjectName={currentProject}
+            projects={registeredProjects}
+            onOpenCodexSession={onOpenCodexSession}
             status="done"
             label={STATUS_LABELS.done}
             tasks={tasksByStatus.done}
             chatStatuses={taskChatStatuses}
+            chatWorkingDirectories={taskChatWorkingDirectories}
+            chatSessionIds={taskChatSessionIds}
             herdrOverview={herdrOverview}
             herdrOverviews={globalHerdrOverviews}
             onOpen={handleOpen}
