@@ -5,12 +5,22 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/syunkitada/myaitoolbox/mycodex-token-collector/codextokenusage"
 )
 
 func TestStatsAPI(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	root, err := codextokenusage.DefaultRoot()
+	require.NoError(t, err)
+	total := int64(42)
+	require.NoError(t, codextokenusage.NewStore(root).Append(codextokenusage.Record{
+		Version: codextokenusage.Version, ObservedAt: time.Now().UTC(), SessionID: "tracked-session",
+		TokenUsage: &codextokenusage.TokenCounts{TotalTokens: &total},
+	}))
 	s, _ := newTestServer(t)
 
 	rec := do(t, s, http.MethodGet, "/api/stats", nil)
@@ -29,6 +39,11 @@ func TestStatsAPI(t *testing.T) {
 	assert.Len(t, stats.ProcessesByCPU, 50)
 	assert.NotNil(t, stats.Disks)
 	assert.NotNil(t, stats.Network)
+	assert.Len(t, stats.RecordedTokenUsage.Daily, recordedTokenUsageWindowDays)
+	assert.NotNil(t, stats.RecordedTokenUsage.Sessions)
+	require.True(t, stats.RecordedTokenUsage.Available)
+	assert.Equal(t, int64(42), *stats.RecordedTokenUsage.TotalTokens)
+	assert.Equal(t, "tracked-session", stats.RecordedTokenUsage.Sessions[0].SessionID)
 
 	// The server's own process is always present on the Process tab.
 	require.NotNil(t, stats.SelfProcess)

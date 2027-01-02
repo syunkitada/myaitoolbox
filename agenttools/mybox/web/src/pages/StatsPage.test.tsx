@@ -66,6 +66,28 @@ describe('StatsPage Codex usage', () => {
   })
 
   it('renders quota limits, activity insights and token activity', async () => {
+    vi.mocked(api.getStats).mockResolvedValue({
+      ...baseStats,
+      codex_usage: codexUsage,
+      recorded_token_usage: {
+        available: true,
+        window_start: '2026-12-21',
+        window_end: '2026-12-27',
+        record_count: 3,
+        usage_record_count: 2,
+        missing_usage_count: 1,
+        total_tokens: 120,
+        input_tokens: 100,
+        output_tokens: 20,
+        cached_input_tokens: 30,
+        cache_write_input_tokens: 0,
+        reasoning_output_tokens: 8,
+        daily: [{ date: '2026-12-27', record_count: 3, usage_record_count: 2, total_tokens: 120, input_tokens: 100, output_tokens: 20 }],
+        sessions: [{ session_id: 'thread-abc', model: 'gpt-6', record_count: 3, usage_record_count: 2, total_tokens: 120, input_tokens: 100, output_tokens: 20, last_observed_at: '2026-12-27T00:00:00Z' }],
+        session_count: 1,
+        sessions_truncated: false,
+      },
+    })
     render(<StatsPage />)
     await waitFor(() => expect(screen.getByText('demo-host')).toBeInTheDocument())
 
@@ -83,6 +105,10 @@ describe('StatsPage Codex usage', () => {
     expect(screen.getByText('32d')).toBeInTheDocument()
     expect(screen.getByTestId('codex-token-activity')).toBeInTheDocument()
     expect(screen.getByTitle('2026-12-26: 52,292,521 tokens')).toBeInTheDocument()
+    expect(screen.getByTestId('recorded-token-usage')).toBeInTheDocument()
+    expect(screen.getByText('Locally recorded token usage')).toBeInTheDocument()
+    expect(screen.getByText('thread-abc')).toBeInTheDocument()
+    expect(screen.getByText(/separate from account quota/)).toBeInTheDocument()
   })
 
   it('keeps project stats out of the common host stats page', async () => {

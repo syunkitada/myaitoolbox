@@ -37,26 +37,29 @@ var webDist = func() fs.FS {
 }()
 
 type Server struct {
-	config            *domain.Config
-	apps              map[string]*App
-	projects          *application.ProjectUseCase
-	mu                sync.RWMutex
-	defaultProject    string
-	basePath          string
-	newApp            func(context.Context, string) (*App, error)
-	herdrRun          herdrRunFunc
-	codexRun          codexRunFunc
-	herdrAgentStartMu sync.Mutex
-	terminals         *terminalHub
-	fileExecutions    *fileExecutionHub
-	browser           *browserSessionHub
-	codexAppServer    *codexAppServerManager
-	codexUsageMu      sync.Mutex
-	codexUsageCached  *statsCodexUsage
-	codexUsageAt      time.Time
-	codexUsageFetch   func(context.Context) (*statsCodexUsage, error)
-	scheduled         *promptScheduler
-	agentCron         *agentCronScheduler
+	config                   *domain.Config
+	apps                     map[string]*App
+	projects                 *application.ProjectUseCase
+	mu                       sync.RWMutex
+	defaultProject           string
+	basePath                 string
+	newApp                   func(context.Context, string) (*App, error)
+	herdrRun                 herdrRunFunc
+	codexRun                 codexRunFunc
+	herdrAgentStartMu        sync.Mutex
+	terminals                *terminalHub
+	fileExecutions           *fileExecutionHub
+	browser                  *browserSessionHub
+	codexAppServer           *codexAppServerManager
+	codexUsageMu             sync.Mutex
+	codexUsageCached         *statsCodexUsage
+	codexUsageAt             time.Time
+	codexUsageFetch          func(context.Context) (*statsCodexUsage, error)
+	recordedTokenUsageMu     sync.Mutex
+	recordedTokenUsageCached *statsRecordedTokenUsage
+	recordedTokenUsageAt     time.Time
+	scheduled                *promptScheduler
+	agentCron                *agentCronScheduler
 }
 
 const maxJSONBodySize = 16 << 20

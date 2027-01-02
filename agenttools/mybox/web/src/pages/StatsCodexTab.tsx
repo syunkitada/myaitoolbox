@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Clock, Coins, Flame, MessageSquare, Sparkles, Trophy } from 'lucide-react'
-import type { StatsCodexDailyUsage, StatsCodexLimit, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
+import type { StatsCodexDailyUsage, StatsCodexLimit, StatsCodexLimitWindow, StatsCodexUsage, StatsRecordedTokenUsage } from '../api/client'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { cn } from '@/lib/utils'
 
@@ -301,6 +301,84 @@ export function StatsCodexTab({ usage }: { usage?: StatsCodexUsage | null }) {
           <TokenActivityChart buckets={usage.daily_usage} />
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+function formatRecordedTokens(tokens: number | null): string {
+  return tokens === null ? '—' : tokens.toLocaleString()
+}
+
+export function RecordedTokenUsageCard({ usage }: { usage?: StatsRecordedTokenUsage }) {
+  return (
+    <Card className="gap-0 overflow-hidden py-0" data-testid="recorded-token-usage">
+      <CardHeader className="py-3">
+        <CardTitle className="flex items-center gap-2 text-sm font-medium">
+          <Sparkles className="size-4 text-muted-foreground" />
+          Locally recorded token usage
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4 py-3">
+        <p className="text-xs text-muted-foreground">
+          PostModelRequest hook · {usage ? `${usage.window_start} – ${usage.window_end} UTC` : 'last 7 UTC days'} · separate from account quota
+        </p>
+        {!usage?.available ? (
+          <p className="text-sm text-muted-foreground">{usage?.error || 'No local hook records have been collected yet.'}</p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <RecordedMetric label="Recorded tokens" value={formatRecordedTokens(usage.total_tokens)} />
+              <RecordedMetric label="Requests" value={usage.record_count.toLocaleString()} />
+              <RecordedMetric label="With token usage" value={usage.usage_record_count.toLocaleString()} />
+              <RecordedMetric label="Usage unavailable" value={usage.missing_usage_count.toLocaleString()} />
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div>
+                <h3 className="mb-2 text-xs font-medium text-muted-foreground">Daily totals (UTC)</h3>
+                <div className="space-y-1">
+                  {usage.daily.map((day) => (
+                    <div key={day.date} className="flex items-center justify-between gap-3 border-b py-1 text-xs last:border-0">
+                      <span className="text-muted-foreground">{day.date}</span>
+                      <span className="tabular-nums">{formatRecordedTokens(day.total_tokens)} tokens · {day.record_count} requests</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h3 className="mb-2 text-xs font-medium text-muted-foreground">Sessions and agents</h3>
+                {usage.sessions.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">No sessions in this period.</p>
+                ) : (
+                  <div className="max-h-64 space-y-1 overflow-auto">
+                    {usage.sessions.map((session) => (
+                      <div key={`${session.session_id}:${session.agent_id || ''}:${session.model || ''}`} className="flex items-start justify-between gap-3 border-b py-1 text-xs last:border-0">
+                        <div className="min-w-0">
+                          <div className="truncate font-mono" title={session.session_id}>{session.session_id}</div>
+                          <div className="text-muted-foreground">{[session.agent_type, session.model].filter(Boolean).join(' · ') || 'main agent'}</div>
+                        </div>
+                        <div className="shrink-0 text-right tabular-nums">
+                          <div>{formatRecordedTokens(session.total_tokens)}</div>
+                          <div className="text-muted-foreground">{session.record_count} requests</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {usage.sessions_truncated && <p className="mt-2 text-xs text-muted-foreground">Showing the 100 sessions with the highest recorded token counts ({usage.session_count} total groups).</p>}
+              </div>
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function RecordedMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-0.5 text-sm tabular-nums">{value}</div>
     </div>
   )
 }

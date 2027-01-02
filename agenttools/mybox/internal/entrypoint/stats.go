@@ -79,22 +79,23 @@ type statProcDetail struct {
 
 // statsResponse is the payload of GET /api/stats.
 type statsResponse struct {
-	Hostname         string           `json:"hostname"`
-	OS               string           `json:"os"`
-	Uptime           uint64           `json:"uptime_seconds"`
-	LoadAvg          [3]float64       `json:"load_avg"`
-	CPUCores         int              `json:"cpu_cores"`
-	CPU              []statCPU        `json:"cpu"`
-	Memory           statMemory       `json:"memory"`
-	Swap             statMemory       `json:"swap"`
-	Disks            []statDisk       `json:"disks"`
-	Network          []statNet        `json:"network"`
-	Processes        []statProc       `json:"processes"`
-	ProcessesByCPU   []statProc       `json:"processes_by_cpu"`
-	SelfProcess      *statProcDetail  `json:"self_process"`
-	FocusedProcesses []statProcDetail `json:"focused_processes"`
-	CodexUsage       *statsCodexUsage `json:"codex_usage,omitempty"`
-	CollectedAt      time.Time        `json:"collected_at"`
+	Hostname           string                  `json:"hostname"`
+	OS                 string                  `json:"os"`
+	Uptime             uint64                  `json:"uptime_seconds"`
+	LoadAvg            [3]float64              `json:"load_avg"`
+	CPUCores           int                     `json:"cpu_cores"`
+	CPU                []statCPU               `json:"cpu"`
+	Memory             statMemory              `json:"memory"`
+	Swap               statMemory              `json:"swap"`
+	Disks              []statDisk              `json:"disks"`
+	Network            []statNet               `json:"network"`
+	Processes          []statProc              `json:"processes"`
+	ProcessesByCPU     []statProc              `json:"processes_by_cpu"`
+	SelfProcess        *statProcDetail         `json:"self_process"`
+	FocusedProcesses   []statProcDetail        `json:"focused_processes"`
+	CodexUsage         *statsCodexUsage        `json:"codex_usage,omitempty"`
+	RecordedTokenUsage statsRecordedTokenUsage `json:"recorded_token_usage"`
+	CollectedAt        time.Time               `json:"collected_at"`
 }
 
 func readProcLine(path string) string {
@@ -772,21 +773,22 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(focused, func(i, j int) bool { return focused[i].PID < focused[j].PID })
 
 	writeJSONResponse(w, http.StatusOK, statsResponse{
-		Hostname:         hostname,
-		OS:               osRelease(),
-		Uptime:           uptime,
-		LoadAvg:          getLoadAvg(),
-		CPUCores:         len(cores),
-		CPU:              cores,
-		Memory:           memoryStats(mem),
-		Swap:             swapStats(mem),
-		Disks:            diskStats(),
-		Network:          netStats(),
-		Processes:        byMem,
-		ProcessesByCPU:   byCPU,
-		SelfProcess:      selfProcess,
-		FocusedProcesses: focused,
-		CodexUsage:       s.codexUsageSnapshot(r.Context()),
-		CollectedAt:      time.Now(),
+		Hostname:           hostname,
+		OS:                 osRelease(),
+		Uptime:             uptime,
+		LoadAvg:            getLoadAvg(),
+		CPUCores:           len(cores),
+		CPU:                cores,
+		Memory:             memoryStats(mem),
+		Swap:               swapStats(mem),
+		Disks:              diskStats(),
+		Network:            netStats(),
+		Processes:          byMem,
+		ProcessesByCPU:     byCPU,
+		SelfProcess:        selfProcess,
+		FocusedProcesses:   focused,
+		CodexUsage:         s.codexUsageSnapshot(r.Context()),
+		RecordedTokenUsage: s.recordedTokenUsageSnapshot(),
+		CollectedAt:        time.Now(),
 	})
 }

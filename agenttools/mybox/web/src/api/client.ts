@@ -620,6 +620,48 @@ export interface StatsCodexUsage {
   collected_at?: string
 }
 
+export interface StatsRecordedTokenUsageDaily {
+  date: string
+  record_count: number
+  usage_record_count: number
+  total_tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+}
+
+export interface StatsRecordedTokenUsageSession {
+  session_id: string
+  agent_id?: string
+  agent_type?: string
+  model?: string
+  record_count: number
+  usage_record_count: number
+  total_tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  last_observed_at: string
+}
+
+export interface StatsRecordedTokenUsage {
+  available: boolean
+  error?: string
+  window_start: string
+  window_end: string
+  record_count: number
+  usage_record_count: number
+  missing_usage_count: number
+  total_tokens: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  cached_input_tokens: number | null
+  cache_write_input_tokens: number | null
+  reasoning_output_tokens: number | null
+  daily: StatsRecordedTokenUsageDaily[]
+  sessions: StatsRecordedTokenUsageSession[]
+  session_count: number
+  sessions_truncated: boolean
+}
+
 export interface Stats {
   hostname: string
   os: string
@@ -636,6 +678,7 @@ export interface Stats {
   self_process: StatsProcessDetail | null
   focused_processes: StatsProcessDetail[]
   codex_usage?: StatsCodexUsage | null
+  recorded_token_usage?: StatsRecordedTokenUsage
   collected_at: string
 }
 

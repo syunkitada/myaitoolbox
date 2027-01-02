@@ -7,6 +7,7 @@ import { AgentCronsPage } from './AgentCronsPage'
 vi.mock('../api/client', () => ({
   api: {
     getAllAgentCrons: vi.fn(),
+    getStats: vi.fn(),
     getAgentCronDetail: vi.fn(),
     getCodexThreadHistory: vi.fn(),
   },
@@ -22,6 +23,7 @@ describe('AgentCronsPage', () => {
       project_errors: {},
       fetched_at: '2027-01-02T01:00:00Z',
     })
+    vi.mocked(api.getStats).mockResolvedValue({ codex_usage: null } as never)
     vi.mocked(api.getAgentCronDetail).mockResolvedValue({
       project: 'workspaces',
       prompt: 'update status',

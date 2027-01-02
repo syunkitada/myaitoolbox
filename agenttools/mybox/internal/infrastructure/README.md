@@ -1,6 +1,6 @@
 # `internal/infrastructure/`
 
-ドメインのインターフェースを、ローカルファイルと標準ライブラリで実装する層です。
+myboxのドメインインターフェースを、ローカルファイルと標準ライブラリで実装する層です。Codex hook token usageの保存層は独立moduleの [`../../mycodex-token-collector/codextokenusage/`](../../mycodex-token-collector/codextokenusage/) にあります。
 
 ## Index
 

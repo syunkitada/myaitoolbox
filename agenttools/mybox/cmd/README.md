@@ -1,6 +1,6 @@
 # `cmd/`
 
-実行可能ファイルごとのエントリポイントを置くディレクトリです。アプリケーションの処理本体は [`../internal/README.md`](../internal/README.md) にあります。
+mybox CLIのエントリポイントを置くディレクトリです。アプリケーションの処理本体は [`../internal/README.md`](../internal/README.md) にあります。Codex hook collectorは独立moduleの [`../../mycodex-token-collector/`](../../mycodex-token-collector/) にあります。
 
 ## Index
 

@@ -21,6 +21,7 @@
 | [`codex_appserver_test.go`](./codex_appserver_test.go) | Codex会話パスのプロジェクト境界、要求の許可リスト、読み取り専用履歴、全ページ・アーカイブ済み会話を含む一括削除と部分失敗、書き込み競合イベント、JSON-RPC ID、新規スレッド購読と購読解除、承認再試行、会話圧縮操作のテスト。 |
 | [`codex_usage.go`](./codex_usage.go) | Codex app-serverの `account/rateLimits/read` と `account/usage/read` からクォータウィンドウ・クレジット・トークン利用量を取得し、キャッシュと縮退表示を行うStats用コレクタ。 |
 | [`codex_usage_test.go`](./codex_usage_test.go) | Codex利用量のJSON解析、キャッシュと失敗時縮退、`/api/stats` への包含のテスト。 |
+| [`stats_recorded_token_usage.go`](./stats_recorded_token_usage.go) / [`stats_recorded_token_usage_test.go`](./stats_recorded_token_usage_test.go) | Hookが保存した全sessionの直近7日token usageを集計するStats API処理とテスト。 |
 | [`project_stats.go`](./project_stats.go) | 指定プロジェクトの `_project/stats.json` と任意のMarkdownを読み取り、形式・サイズ・プロジェクト境界を検証するAPI。 |
 | [`project_stats_test.go`](./project_stats_test.go) | プロジェクトStatsの正常系、欠落・上限・schemaエラー、外部symlink拒否のHTTPテスト。 |
 | [`file_execute.go`](./file_execute.go) | Filesタブからの実行可能ファイル実行とWebSocket出力ストリーム。 |
@@ -38,7 +39,7 @@
 | [`osc_test.go`](./osc_test.go) | OSC処理のテスト。 |
 | [`server.go`](./server.go) | Echo HTTPサーバー、ファイル・タスクAPI、WebSocket、Codex agent APIの登録。 |
 | [`server_test.go`](./server_test.go) | HTTP APIとファイル操作のテスト。 |
-| [`stats.go`](./stats.go) | CPU、メモリ、ディスク、ネットワーク、プロセス統計とCodex利用量を含む `GET /api/stats` レスポンスの組み立て。 |
+| [`stats.go`](./stats.go) | CPU、メモリ、ディスク、ネットワーク、プロセス統計とCodex account / local hook usageを含む `GET /api/stats` レスポンスの組み立て。 |
 | [`stats_test.go`](./stats_test.go) | Stats処理のテスト。 |
 | [`terminal.go`](./terminal.go) | PTYシェルとWebSocketターミナルの管理。 |
 | [`terminal_test.go`](./terminal_test.go) | ターミナル処理のテスト。 |

@@ -7,6 +7,7 @@
 | パス | 役割 |
 | --- | --- |
 | [`architecture.md`](./architecture.md) | システム構成と主要なデータ経路。 |
+| [`codex-token-usage.md`](./codex-token-usage.md) | Codex Hookによる全セッションtoken usageの記録と確認。 |
 | [`markdown.md`](./markdown.md) | Markdown、Mermaid、Vega-Liteのプレビュー仕様。 |
 | [`internal-browser.md`](./internal-browser.md) | 内部ブラウザの利用方法、構成、承認・監査境界。 |
 | [`mcp.md`](./mcp.md) | 内部ブラウザ向けMCP連携とCodex MCP診断の範囲。 |

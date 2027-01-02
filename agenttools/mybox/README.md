@@ -8,7 +8,7 @@ CLI と Web UI の両方から操作でき、タスクは Markdown ファイル�
 | パス | 役割 |
 | --- | --- |
 | [`AGENTS.md`](./AGENTS.md) | AIエージェント向けのリポジトリ作業ガイドライン。 |
-| [`cmd/README.md`](./cmd/README.md) | CLI のエントリポイント。 |
+| [`cmd/README.md`](./cmd/README.md) | CLIのエントリポイント。 |
 | [`internal/README.md`](./internal/README.md) | アプリケーション本体の各層。 |
 | [`templates/README.md`](./templates/README.md) | バイナリに埋め込む組み込みテンプレート。 |
 | [`browser-worker/README.md`](./browser-worker/README.md) | PlaywrightでWebページを操作・観測する外部worker。 |
@@ -28,7 +28,7 @@ CLI と Web UI の両方から操作でき、タスクは Markdown ファイル�
 
 ## 概要
 
-`mybox`はローカルの複数プロジェクトを、タスク、ファイル、Git、AIエージェント、ターミナルで管理するワークスペースツールです。CLIとWeb UIを備え、タスクや設定をファイルとして保存します。Codexセッションは `mybox agent` CLIから操作でき、プロジェクト内のcron定義で定期起動できます。
+`mybox`はローカルの複数プロジェクトを、タスク、ファイル、Git、AIエージェント、ターミナルで管理するワークスペースツールです。CLIとWeb UIを備え、タスクや設定をファイルとして保存します。Codexセッションは `mybox agent` CLIから操作でき、プロジェクト内のcron定義で定期起動できます。Codex Hook用の独立ツールは [`../mycodex-token-collector/`](../mycodex-token-collector/) で管理し、myboxはその保存データをStatsに表示します。
 
 - [利用ガイド](./docs/user-guide.md) — 主な機能、CLI/Web UIの使い方、設定とデータ構造。
 - [ドキュメント一覧](./docs/README.md) — Markdown、アーキテクチャ、内部ブラウザ、MCPの仕様。
@@ -66,7 +66,7 @@ mybox --project myproject agent list
 mybox --project myproject agent cron create --name daily --prompt-file prompt.md --cron "0 9 * * 1-5"
 ```
 
-cronのtimezoneと共通有効設定、状態・履歴の保存先は[利用ガイド](./docs/user-guide.md#codex-agent-cli)を参照してください。
+cronのtimezoneと共通有効設定、状態・履歴の保存先は[利用ガイド](./docs/user-guide.md#codex-agent-cli)を参照してください。全セッションのtoken usage記録は[Codex token usage guide](./docs/codex-token-usage.md)を参照してください。
 
 ## 開発
 

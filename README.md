@@ -12,6 +12,7 @@ AIエージェント向けのツール、Go製のMCP実装、個人ワークス�
 - [`mygit`](./agenttools/mygit/): Gitリポジトリをmanifestとlockfileで管理する仕様・ツール。
 - [`myjira`](./agenttools/myjira/)、[`myconfluence`](./agenttools/myconfluence/)、[`myslack`](./agenttools/myslack/): Jira風、Confluence風、Slack風のローカル実験アプリ。
 - [`myntfy`](./agenttools/myntfy/): 保存済みtopicでntfy通知を送受信するCLI。
+- [`mycodex-token-collector`](./agenttools/mycodex-token-collector/): Codex hookからtoken usageを記録する独立Goツール。
 
 設計・構成の参考資料は [`docs/`](./docs/) に、リポジトリ全体の運用スクリプトは [`scripts/`](./scripts/) にあります。
 

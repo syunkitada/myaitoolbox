@@ -18,7 +18,7 @@ import {
   StatsProcessDetail,
   api,
 } from '../api/client'
-import { StatsCodexTab } from './StatsCodexTab'
+import { RecordedTokenUsageCard, StatsCodexTab } from './StatsCodexTab'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
@@ -569,6 +569,7 @@ export function StatsPage() {
 
           <TabsContent value="codex" className="space-y-6">
             <StatsCodexTab usage={stats.codex_usage} />
+            <RecordedTokenUsageCard usage={stats.recorded_token_usage} />
           </TabsContent>
         </Tabs>
       )}
