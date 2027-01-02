@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Routes, Route, useLocation, useNavigate, Navigate, NavLink } from 'react-router-dom'
+import { Routes, Route, useLocation, useNavigate, Navigate, NavLink, matchPath } from 'react-router-dom'
 import { api, Meta, ProjectGitStatus } from './api/client'
 import { encodePath, getProject, projectUrl, projectUrlFor, rememberCurrentTab, rememberedFilesUrl, setProject } from './utils/routes'
 import { AppSidebar } from './components/Sidebar'
@@ -51,6 +51,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const gitStatusRequestSeq = useRef(0)
   const { pathname, search, hash } = useLocation()
+  const isBoardRoute =
+    matchPath('/board', pathname) !== null || matchPath('/projects/:project/board', pathname) !== null
   const navigate = useNavigate()
   const project = getProject()
   const isMobile = useIsMobile()
@@ -359,7 +361,7 @@ export default function App() {
               </Button>
             </div>
           )}
-          <div className="min-h-0 flex-1">
+          <div className={cn('min-h-0 flex-1', isBoardRoute && 'overflow-y-auto')}>
             <Suspense fallback={<div className="page p-4 text-muted-foreground md:p-6">Loading…</div>}>
               <Routes>
               <Route path="/projects" element={<ProjectsPage onChanged={refreshMeta} />} />
