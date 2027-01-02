@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -75,8 +76,60 @@ func RuntimeDir(projectName string) string {
 			stateHome = filepath.Join(home, ".local", "state")
 		}
 	}
+	root := filepath.Join(stateHome, "myaitoolbox", "mybox", "agent-cron")
+	projectDirName := projectName
+	if projectDirName == "" || projectDirName == "." || projectDirName == ".." || filepath.IsAbs(projectDirName) || filepath.Clean(projectDirName) != projectDirName || strings.ContainsAny(projectDirName, `/\\`) {
+		projectDirName = "project-" + url.QueryEscape(projectName)
+	}
+	if projectDirName == "project-" {
+		projectDirName = "project-unnamed"
+	}
+	readable := filepath.Join(root, projectDirName)
 	hash := sha256.Sum256([]byte(projectName))
-	return filepath.Join(stateHome, "myaitoolbox", "mybox", "agent-cron", hex.EncodeToString(hash[:]))
+	legacy := filepath.Join(root, hex.EncodeToString(hash[:]))
+	return migrateLegacyRuntimeDir(root, legacy, readable)
+}
+
+func migrateLegacyRuntimeDir(root, legacy, readable string) string {
+	if legacy == readable {
+		return readable
+	}
+	info, err := os.Lstat(legacy)
+	if os.IsNotExist(err) {
+		return readable
+	}
+	if err != nil || !info.IsDir() {
+		return readable
+	}
+	if target, err := os.Readlink(legacy); err == nil && filepath.Clean(filepath.Join(filepath.Dir(legacy), target)) == readable {
+		return readable
+	}
+	if _, err := os.Lstat(readable); err == nil {
+		// Keep using the legacy directory rather than split state if both layouts exist.
+		return legacy
+	} else if !os.IsNotExist(err) {
+		return legacy
+	}
+	lockPath := filepath.Join(legacy, "locks", "scheduler.lock")
+	if err := os.MkdirAll(filepath.Dir(lockPath), 0o755); err != nil {
+		return legacy
+	}
+	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return legacy
+	}
+	defer func() { _ = lock.Close() }()
+	if err := unix.Flock(int(lock.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return legacy
+	}
+	defer func() { _ = unix.Flock(int(lock.Fd()), unix.LOCK_UN) }()
+	if err := os.Rename(legacy, readable); err != nil {
+		return legacy
+	}
+	if err := os.Symlink(filepath.Base(readable), legacy); err != nil {
+		return readable
+	}
+	return readable
 }
 
 func ValidateName(name string) error {
