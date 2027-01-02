@@ -269,7 +269,7 @@ func (s *agentCronScheduler) startScheduledRunLocked(ctx context.Context, projec
 		s.finishCronRunLocked(project, store, run, "failed", &reason)
 		return fmt.Errorf("save state before session start: %w", err)
 	}
-	session, err := s.server.startAgentSession(ctx, project.Name, project.Path, def.Prompt)
+	session, err := s.server.startAgentSession(ctx, project.Name, project.Path, def.Prompt, true)
 	if err != nil {
 		reason := err.Error()
 		s.finishCronRunLocked(project, store, run, "failed", &reason)
@@ -333,6 +333,19 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 		}
 		if !isActiveCronStatus(run.Status) {
 			if run.FinishedAt != nil && run.SessionID != nil && run.ArchivedAt == nil {
+				if run.TokenUsage == nil {
+					p, err := s.server.codexAppServer.ensure(ctx, project.Path)
+					if err != nil {
+						return
+					}
+					threadKey := codexThreadKey{project: project.Name, thread: *run.SessionID}
+					s.server.codexAppServer.trackTokenUsage(threadKey.thread)
+					if err := s.server.codexAppServer.monitorThread(ctx, p, threadKey); err == nil {
+						if _, ok := s.server.codexAppServer.latestTokenUsage(threadKey.thread); !ok {
+							s.server.codexAppServer.waitForTokenUsage(ctx, threadKey.thread, time.Second)
+						}
+					}
+				}
 				s.finishCronRun(ctx, project, store, run, run.Status, run.FailureReason)
 			} else {
 				delete(s.activeRuns, key)
@@ -355,6 +368,13 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 			if err != nil {
 				return
 			}
+		}
+		threadKey := codexThreadKey{project: project.Name, thread: *run.SessionID}
+		s.server.codexAppServer.trackTokenUsage(threadKey.thread)
+		if err := s.server.codexAppServer.monitorThread(ctx, p, threadKey); err != nil && isMissingCodexCronSession(err) {
+			reason := err.Error()
+			s.finishCronRun(ctx, project, store, run, "failed", &reason)
+			continue
 		}
 		turn, err := latestCodexTurn(ctx, p, *run.SessionID)
 		if err != nil {
@@ -404,15 +424,28 @@ func (s *agentCronScheduler) finishCronRun(ctx context.Context, project domain.P
 }
 
 func (s *agentCronScheduler) finishCronRunLocked(project domain.Project, store *agentcron.Store, run agentcron.Run, status string, reason *string) {
+	changed := false
 	if run.FinishedAt == nil {
 		run.Status = status
 		run.FailureReason = reason
 		finished := time.Now().UTC()
 		run.FinishedAt = &finished
+		changed = true
+	}
+	if run.TokenUsage == nil && run.SessionID != nil {
+		if usage, ok := s.server.codexAppServer.latestTokenUsage(*run.SessionID); ok {
+			run.TokenUsage = &usage
+			changed = true
+		}
+	}
+	if changed {
 		if err := store.SaveRun(run); err != nil {
 			log.Printf("mybox: finish agent cron run %q: %v", run.Name, err)
 			return
 		}
+	}
+	if run.TokenUsage != nil && run.SessionID != nil {
+		s.server.codexAppServer.forgetTokenUsage(*run.SessionID)
 	}
 	state, err := store.LoadState(run.Name)
 	if err == nil && state.ActiveRunID != nil && *state.ActiveRunID == run.ID {
@@ -461,6 +494,7 @@ func (s *agentCronScheduler) finishCronRunLocked(project domain.Project, store *
 		log.Printf("mybox: record archived agent cron session %q: %v", run.Name, err)
 		return
 	}
+	s.server.codexAppServer.forgetTokenUsage(*run.SessionID)
 	delete(s.activeRuns, key)
 }
 

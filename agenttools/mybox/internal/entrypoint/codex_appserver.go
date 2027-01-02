@@ -51,18 +51,21 @@ var errCodexThreadHandedOff = errors.New("codex conversation was handed off to a
 var errCodexThreadHandoffPending = errors.New("mybox has not released the Codex conversation yet")
 
 type codexAppServerManager struct {
-	mu              sync.Mutex
-	process         *codexAppServerProcess
-	closed          bool
-	stdioTransport  bool
-	threadSubMu     sync.Mutex
-	threadSubs      map[codexThreadSubscriptionKey]*codexThreadSubscription
-	clientsMu       sync.Mutex
-	clients         map[codexThreadKey]map[*codexStreamClient]struct{}
-	handoffMu       sync.Mutex
-	handedOff       map[codexThreadKey]struct{}
-	pendingRequests map[string]codexPendingServerRequest
-	monitorSlots    chan struct{}
+	mu                sync.Mutex
+	process           *codexAppServerProcess
+	closed            bool
+	stdioTransport    bool
+	threadSubMu       sync.Mutex
+	threadSubs        map[codexThreadSubscriptionKey]*codexThreadSubscription
+	clientsMu         sync.Mutex
+	clients           map[codexThreadKey]map[*codexStreamClient]struct{}
+	handoffMu         sync.Mutex
+	handedOff         map[codexThreadKey]struct{}
+	pendingRequests   map[string]codexPendingServerRequest
+	monitorSlots      chan struct{}
+	tokenUsageMu      sync.RWMutex
+	tokenUsage        map[string]agentcron.TokenUsage
+	trackedTokenUsage map[string]struct{}
 }
 
 type codexThreadSubscription struct {
@@ -194,11 +197,13 @@ type codexThreadRecord struct {
 
 func newCodexAppServerManager() *codexAppServerManager {
 	return &codexAppServerManager{
-		threadSubs:      make(map[codexThreadSubscriptionKey]*codexThreadSubscription),
-		clients:         make(map[codexThreadKey]map[*codexStreamClient]struct{}),
-		handedOff:       make(map[codexThreadKey]struct{}),
-		pendingRequests: make(map[string]codexPendingServerRequest),
-		monitorSlots:    make(chan struct{}, 32),
+		threadSubs:        make(map[codexThreadSubscriptionKey]*codexThreadSubscription),
+		clients:           make(map[codexThreadKey]map[*codexStreamClient]struct{}),
+		handedOff:         make(map[codexThreadKey]struct{}),
+		pendingRequests:   make(map[string]codexPendingServerRequest),
+		monitorSlots:      make(chan struct{}, 32),
+		tokenUsage:        make(map[string]agentcron.TokenUsage),
+		trackedTokenUsage: make(map[string]struct{}),
 	}
 }
 
@@ -1304,6 +1309,33 @@ func (m *codexAppServerManager) handleNotification(message codexRPCMessage) {
 	if threadID == "" {
 		return
 	}
+	if message.Method == "thread/tokenUsage/updated" {
+		var params struct {
+			TokenUsage struct {
+				Total struct {
+					TotalTokens           int64 `json:"totalTokens"`
+					InputTokens           int64 `json:"inputTokens"`
+					CachedInputTokens     int64 `json:"cachedInputTokens"`
+					CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
+					OutputTokens          int64 `json:"outputTokens"`
+					ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
+				} `json:"total"`
+			} `json:"tokenUsage"`
+		}
+		if json.Unmarshal(message.Params, &params) == nil {
+			usage := agentcron.TokenUsage{
+				TotalTokens: params.TokenUsage.Total.TotalTokens, InputTokens: params.TokenUsage.Total.InputTokens,
+				CachedInputTokens: params.TokenUsage.Total.CachedInputTokens, CacheWriteInputTokens: params.TokenUsage.Total.CacheWriteInputTokens,
+				OutputTokens:          params.TokenUsage.Total.OutputTokens,
+				ReasoningOutputTokens: params.TokenUsage.Total.ReasoningOutputTokens,
+			}
+			m.tokenUsageMu.Lock()
+			if _, tracked := m.trackedTokenUsage[threadID]; tracked {
+				m.tokenUsage[threadID] = usage
+			}
+			m.tokenUsageMu.Unlock()
+		}
+	}
 	if message.Method == "thread/settings/updated" {
 		var params struct {
 			ThreadSettings struct {
@@ -1320,6 +1352,48 @@ func (m *codexAppServerManager) handleNotification(message codexRPCMessage) {
 	if message.Method == "turn/completed" {
 		go m.stopMonitorsForThread(threadID)
 	}
+}
+
+func (m *codexAppServerManager) latestTokenUsage(threadID string) (agentcron.TokenUsage, bool) {
+	m.tokenUsageMu.RLock()
+	defer m.tokenUsageMu.RUnlock()
+	usage, ok := m.tokenUsage[threadID]
+	return usage, ok
+}
+
+func (m *codexAppServerManager) waitForTokenUsage(ctx context.Context, threadID string, timeout time.Duration) {
+	if _, ok := m.latestTokenUsage(threadID); ok {
+		return
+	}
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			return
+		case <-ticker.C:
+			if _, ok := m.latestTokenUsage(threadID); ok {
+				return
+			}
+		}
+	}
+}
+
+func (m *codexAppServerManager) trackTokenUsage(threadID string) {
+	m.tokenUsageMu.Lock()
+	m.trackedTokenUsage[threadID] = struct{}{}
+	m.tokenUsageMu.Unlock()
+}
+
+func (m *codexAppServerManager) forgetTokenUsage(threadID string) {
+	m.tokenUsageMu.Lock()
+	delete(m.tokenUsage, threadID)
+	delete(m.trackedTokenUsage, threadID)
+	m.tokenUsageMu.Unlock()
 }
 
 func (m *codexAppServerManager) stopMonitorsForThread(threadID string) {

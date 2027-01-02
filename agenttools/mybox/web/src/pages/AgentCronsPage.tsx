@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, ArrowUpRight, CalendarClock, ChevronRight, FolderOpen, RefreshCw } from 'lucide-react'
-import { api, AgentCronCrossProjectList, AgentCronDetail, ProjectAgentCron } from '../api/client'
+import { api, AgentCronCrossProjectList, AgentCronDetail, ProjectAgentCron, StatsCodexUsage } from '../api/client'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
@@ -26,9 +26,25 @@ function cronDate(value: string, timezone: string): string {
   return new Date(value).toLocaleString('ja-JP', { timeZone: timezone })
 }
 
+function formatTokens(value: number): string {
+  return `${value.toLocaleString('ja-JP')} tokens`
+}
+
+function quotaWindowLabel(minutes?: number): string {
+  if (minutes === 60) return '1時間'
+  if (minutes === 300) return '5時間'
+  if (minutes === 1440) return '日次'
+  if (minutes === 10080) return '週間'
+  if (minutes === 43200) return '月間'
+  if (minutes === 525600) return '年間'
+  return minutes ? `${minutes}分` : 'quota'
+}
+
 export function AgentCronsPage({ onOpenCodexSession }: { onOpenCodexSession?: (project: string, threadId: string, unarchive?: boolean) => void }) {
   const navigate = useNavigate()
   const [data, setData] = useState<AgentCronCrossProjectList | null>(null)
+  const [codexUsage, setCodexUsage] = useState<StatsCodexUsage | null>(null)
+  const [codexUsageLoaded, setCodexUsageLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState('')
@@ -42,6 +58,8 @@ export function AgentCronsPage({ onOpenCodexSession }: { onOpenCodexSession?: (p
     setLoading(true)
     setError(null)
     try { setData(await api.getAllAgentCrons()) } catch (err) { setError(err instanceof Error ? err.message : String(err)) } finally { setLoading(false) }
+    setCodexUsageLoaded(false)
+    void api.getStats().then((stats) => setCodexUsage(stats.codex_usage ?? null)).catch(() => setCodexUsage(null)).finally(() => setCodexUsageLoaded(true))
   }, [])
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
@@ -82,6 +100,8 @@ export function AgentCronsPage({ onOpenCodexSession }: { onOpenCodexSession?: (p
     <span>{cronDate(run.started_at, timezone)}</span>
     <span className="flex flex-wrap items-center gap-2">
       {cronRunStatusLabel(run.status)}{run.failure_reason ? ` · ${run.failure_reason}` : ''}
+      {run.token_usage && <span className="text-muted-foreground">{formatTokens(run.token_usage.total_tokens)}（入力 {run.token_usage.input_tokens.toLocaleString('ja-JP')} / 出力 {run.token_usage.output_tokens.toLocaleString('ja-JP')}）</span>}
+      {!run.token_usage && run.finished_at && run.session_id && <span className="text-muted-foreground">利用量未取得</span>}
       {run.archived_at && <Badge variant="secondary">archive済み</Badge>}
       {run.finished_at && run.session_id && !run.archived_at && !run.archive_error && <Badge variant="outline">archive待ち</Badge>}
       {run.archive_error && <span className="text-destructive">archive失敗: {run.archive_error}</span>}
@@ -123,6 +143,14 @@ export function AgentCronsPage({ onOpenCodexSession }: { onOpenCodexSession?: (p
         <div className="text-sm text-muted-foreground">表示 {crons.length}件 · cron設定あり {projects.length}プロジェクト · 取得 {new Date(data.fetched_at).toLocaleString()}</div>
       </CardContent></Card>
       {Object.entries(data.project_errors).length > 0 && <Card><CardContent className="space-y-1 pt-6 text-sm"><p className="font-medium">一部プロジェクトを読み込めませんでした</p>{Object.entries(data.project_errors).map(([name, message]) => <p key={name} className="text-muted-foreground">{name}: {message}</p>)}</CardContent></Card>}
+      <Card><CardContent className="space-y-3 pt-5">
+        <div><h2 className="font-medium">Codex quota</h2><p className="text-xs text-muted-foreground">アカウント全体の現在値です。cronごとの消費割合ではありません。</p></div>
+        {!codexUsageLoaded ? <p className="text-sm text-muted-foreground">quota情報を読み込み中…</p> : !codexUsage?.available ? <p className="text-sm text-muted-foreground">{codexUsage?.error ?? 'quota情報を取得できません。'}</p> : codexUsage.limits.length === 0 ? <p className="text-sm text-muted-foreground">表示できるquotaウィンドウはありません。</p> : codexUsage.limits.flatMap((limit, index) => ([
+          limit.primary ? <div key={`${index}-primary`} className="flex items-center justify-between gap-3 text-sm"><span>{limit.name || limit.plan_type || 'Codex'} · {quotaWindowLabel(limit.primary.window_minutes)}</span><span className="tabular-nums font-medium">{limit.primary.used_percent.toFixed(0)}% 使用</span></div> : null,
+          limit.secondary ? <div key={`${index}-secondary`} className="flex items-center justify-between gap-3 text-sm"><span>{limit.name || limit.plan_type || 'Codex'} · {quotaWindowLabel(limit.secondary.window_minutes)}</span><span className="tabular-nums font-medium">{limit.secondary.used_percent.toFixed(0)}% 使用</span></div> : null,
+        ])).filter(Boolean)}
+        {codexUsage?.collected_at && <p className="text-xs text-muted-foreground">取得: {new Date(codexUsage.collected_at).toLocaleString('ja-JP')}</p>}
+      </CardContent></Card>
       <div className="flex flex-wrap gap-2"><Input className="max-w-sm" placeholder="プロジェクト名・cron名で検索" value={query} onChange={(event) => setQuery(event.target.value)} /><select aria-label="プロジェクトで絞り込み" className="h-9 rounded-md border bg-background px-3 text-sm" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">すべてのプロジェクト</option>{projects.map((project) => <option key={project}>{project}</option>)}</select></div>
       <Card><CardHeader><CardTitle className="text-base">スケジュール一覧</CardTitle><CardDescription>時刻は各cronに設定されたタイムゾーンで表示します。</CardDescription></CardHeader><CardContent>
         {crons.length === 0 ? <p className="py-6 text-sm text-muted-foreground">{data.crons.length === 0 ? 'cron設定はありません。' : '条件に一致するcronはありません。'}</p> : <>

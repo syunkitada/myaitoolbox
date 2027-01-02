@@ -9,7 +9,7 @@
 | [`api/README.md`](./api/README.md) | `openapi.yaml` から生成されたAPI型・サーバーコード。 |
 | [`agent_api.go`](./agent_api.go) | CLI向けのCodexセッション操作・保留要求応答・cron管理API。 |
 | [`agent_cli.go`](./agent_cli.go) | `mybox agent` のセッション・cron管理コマンドとJSON APIクライアント。 |
-| [`agent_cron_scheduler.go`](./agent_cron_scheduler.go) / [`agent_cron_scheduler_test.go`](./agent_cron_scheduler_test.go) | プロジェクト設定と共通state lockを使うCodex cron worker。完了sessionをarchiveし、失敗時の再試行を扱う。 |
+| [`agent_cron_scheduler.go`](./agent_cron_scheduler.go) / [`agent_cron_scheduler_test.go`](./agent_cron_scheduler_test.go) | プロジェクト設定と共通state lockを使うCodex cron worker。runのトークン利用量を保存し、完了sessionをarchiveして失敗時は再試行する。 |
 | [`browser_audit.go`](./browser_audit.go) | 内部ブラウザの秘匿値を含まない監査ログのプロジェクトスコープ付き検索API。 |
 | [`browser.go`](./browser.go) | Playwright browser workerの起動、プロジェクト単位セッション、worker同時数上限、アイドルタイムアウト、制御権、ユーザー専用のセッション承認モード、戻る・進むを含む操作の監査記録、プロファイル、最新映像フレームの保持とWebSocket再接続時の再送、worker異常終了時のエラー保持と明示的再起動。 |
 | [`bootstrap.go`](./bootstrap.go) | 設定・リポジトリ・ユースケースを組み立てる初期化処理。 |
@@ -17,7 +17,7 @@
 | [`cli_test.go`](./cli_test.go) | CLIコマンドのテスト。 |
 | [`codex.go`](./codex.go) | Codex CLIの読み取り専用診断、プロジェクトの作業ディレクトリとGitルート、設定メタデータ、Config・AGENTS.md・Skills本文、Skillディレクトリ一覧、MCP設定の収集。本文取得時のパス検証、Config・AGENTS.md・Skillのシンボリックリンク対応、上限、Config秘匿値マスクも担当する。 |
 | [`codex_test.go`](./codex_test.go) | Codex診断のCLI出力解析、本文取得、Skillディレクトリ一覧、パス検証、秘匿値マスク、部分エラーのHTTPテスト。 |
-| [`codex_appserver.go`](./codex_appserver.go) | ローカルCodex app-serverの起動・JSON-RPC/WebSocket中継、プロジェクト範囲内の読み取り専用履歴、会話のフォーク・名前変更・archive解除と派生会話を含む完全削除、全ページ・アーカイブ済み会話を含むプロジェクト内会話の一括削除、未送信スレッドの購読期限・切断時解放、解除結果が不確かな購読の再試行と再接続前の照合、別のCodexアプリへの明示的な委譲時に全mybox接続と監視購読を解除し、自動再購読を抑止する処理、プロセス終了時の購読状態・該当WebSocket接続解放、全登録プロジェクトの稼働中・指定時刻以降の終了セッションとcron archive sessionを取得するAPI、ターン操作と承認応答、Plan/Defaultモード切替とGoalの取得・設定・一時停止・再開・削除、他プロセスの書き込み競合通知。 |
+| [`codex_appserver.go`](./codex_appserver.go) | ローカルCodex app-serverの起動・JSON-RPC/WebSocket中継、スレッド単位のトークン利用量取得、プロジェクト範囲内の読み取り専用履歴、会話のフォーク・名前変更・archive解除と派生会話を含む完全削除、全ページ・アーカイブ済み会話を含むプロジェクト内会話の一括削除、未送信スレッドの購読期限・切断時解放、解除結果が不確かな購読の再試行と再接続前の照合、別のCodexアプリへの明示的な委譲時に全mybox接続と監視購読を解除し、自動再購読を抑止する処理、プロセス終了時の購読状態・該当WebSocket接続解放、全登録プロジェクトの稼働中・指定時刻以降の終了セッションとcron archive sessionを取得するAPI、ターン操作と承認応答、Plan/Defaultモード切替とGoalの取得・設定・一時停止・再開・削除、他プロセスの書き込み競合通知。 |
 | [`codex_appserver_test.go`](./codex_appserver_test.go) | Codex会話パスのプロジェクト境界、要求の許可リスト、読み取り専用履歴、全ページ・アーカイブ済み会話を含む一括削除と部分失敗、書き込み競合イベント、JSON-RPC ID、新規スレッド購読と購読解除、承認再試行、会話圧縮操作のテスト。 |
 | [`codex_usage.go`](./codex_usage.go) | Codex app-serverの `account/rateLimits/read` と `account/usage/read` からクォータウィンドウ・クレジット・トークン利用量を取得し、キャッシュと縮退表示を行うStats用コレクタ。 |
 | [`codex_usage_test.go`](./codex_usage_test.go) | Codex利用量のJSON解析、キャッシュと失敗時縮退、`/api/stats` への包含のテスト。 |

@@ -37,17 +37,29 @@ type Definition struct {
 }
 
 type Run struct {
-	ID                 string     `yaml:"run_id" json:"run_id"`
-	Name               string     `yaml:"name" json:"name"`
-	ScheduledAt        time.Time  `yaml:"scheduled_at" json:"scheduled_at"`
-	Status             string     `yaml:"status" json:"status"`
-	SessionID          *string    `yaml:"session_id" json:"session_id"`
-	StartedAt          time.Time  `yaml:"started_at" json:"started_at"`
-	FinishedAt         *time.Time `yaml:"finished_at" json:"finished_at"`
-	FailureReason      *string    `yaml:"failure_reason" json:"failure_reason"`
-	ArchivedAt         *time.Time `yaml:"archived_at,omitempty" json:"archived_at,omitempty"`
-	ArchiveAttemptedAt *time.Time `yaml:"archive_attempted_at,omitempty" json:"archive_attempted_at,omitempty"`
-	ArchiveError       *string    `yaml:"archive_error,omitempty" json:"archive_error,omitempty"`
+	ID                 string      `yaml:"run_id" json:"run_id"`
+	Name               string      `yaml:"name" json:"name"`
+	ScheduledAt        time.Time   `yaml:"scheduled_at" json:"scheduled_at"`
+	Status             string      `yaml:"status" json:"status"`
+	SessionID          *string     `yaml:"session_id" json:"session_id"`
+	StartedAt          time.Time   `yaml:"started_at" json:"started_at"`
+	FinishedAt         *time.Time  `yaml:"finished_at" json:"finished_at"`
+	FailureReason      *string     `yaml:"failure_reason" json:"failure_reason"`
+	ArchivedAt         *time.Time  `yaml:"archived_at,omitempty" json:"archived_at,omitempty"`
+	ArchiveAttemptedAt *time.Time  `yaml:"archive_attempted_at,omitempty" json:"archive_attempted_at,omitempty"`
+	ArchiveError       *string     `yaml:"archive_error,omitempty" json:"archive_error,omitempty"`
+	TokenUsage         *TokenUsage `yaml:"token_usage,omitempty" json:"token_usage,omitempty"`
+}
+
+// TokenUsage is the final cumulative usage reported by Codex for a cron run's
+// thread. Each cron run starts a fresh thread, so this total belongs to one run.
+type TokenUsage struct {
+	TotalTokens           int64 `yaml:"total_tokens" json:"total_tokens"`
+	InputTokens           int64 `yaml:"input_tokens" json:"input_tokens"`
+	CachedInputTokens     int64 `yaml:"cached_input_tokens" json:"cached_input_tokens"`
+	CacheWriteInputTokens int64 `yaml:"cache_write_input_tokens" json:"cache_write_input_tokens"`
+	OutputTokens          int64 `yaml:"output_tokens" json:"output_tokens"`
+	ReasoningOutputTokens int64 `yaml:"reasoning_output_tokens" json:"reasoning_output_tokens"`
 }
 
 type State struct {

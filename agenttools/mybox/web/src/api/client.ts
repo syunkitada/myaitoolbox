@@ -694,6 +694,14 @@ export interface AgentCronRun {
   archive_attempted_at?: string | null
   archive_error?: string | null
   failure_reason?: string | null
+  token_usage?: {
+    total_tokens: number
+    input_tokens: number
+    cached_input_tokens: number
+    cache_write_input_tokens: number
+    output_tokens: number
+    reasoning_output_tokens: number
+  } | null
 }
 
 export class ApiError extends Error {

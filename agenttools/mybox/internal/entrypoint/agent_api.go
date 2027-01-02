@@ -181,7 +181,7 @@ func (s *Server) agentStart(c echo.Context) error {
 		writeError(c.Response(), &httpError{status: http.StatusBadRequest, err: errors.New("prompt must not be empty and must not exceed 10 MiB")})
 		return nil
 	}
-	session, err := s.startAgentSession(c.Request().Context(), app.Project.Name, app.Project.Path, request.Prompt)
+	session, err := s.startAgentSession(c.Request().Context(), app.Project.Name, app.Project.Path, request.Prompt, false)
 	if err != nil {
 		writeError(c.Response(), err)
 		return nil
@@ -190,7 +190,7 @@ func (s *Server) agentStart(c echo.Context) error {
 	return nil
 }
 
-func (s *Server) startAgentSession(ctx context.Context, projectName, projectPath, prompt string) (agentSessionSummary, error) {
+func (s *Server) startAgentSession(ctx context.Context, projectName, projectPath, prompt string, trackTokenUsage bool) (agentSessionSummary, error) {
 	ctx, cancel := context.WithTimeout(ctx, codexAppServerRequestTimeout)
 	defer cancel()
 	p, err := s.codexAppServer.ensure(ctx, projectPath)
@@ -227,8 +227,14 @@ func (s *Server) startAgentSession(ctx context.Context, projectName, projectPath
 		}})
 	}
 	s.codexAppServer.retainStartedThread(p, key, response.Thread, mode, response.ApprovalsReviewer)
+	if trackTokenUsage {
+		s.codexAppServer.trackTokenUsage(response.Thread.ID)
+	}
 	input := []map[string]string{{"type": "text", "text": prompt}}
 	if _, err := p.request(ctx, "turn/start", map[string]any{"threadId": response.Thread.ID, "input": input}); err != nil {
+		if trackTokenUsage {
+			s.codexAppServer.forgetTokenUsage(response.Thread.ID)
+		}
 		_, _ = p.request(ctx, "thread/delete", map[string]string{"threadId": response.Thread.ID})
 		s.codexAppServer.removeThreadState(p, key)
 		return agentSessionSummary{}, err
