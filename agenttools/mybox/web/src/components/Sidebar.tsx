@@ -245,27 +245,28 @@ function useActiveCodexSessions(projects: string[]): {
         const since = Math.max(0, (current.lastPolledAt || requestStartedAt) - 2)
         const result = await api.listActiveCodexSessions(since)
         if (cancelled) return
+        const archivedKeys = new Set((result.archived_sessions ?? []).map((session) => `${session.project}\0${session.session_id}`))
         const returnedKeys = new Set(result.sessions.map(codexSessionKey))
         const staleKeys = result.truncated
           ? sidebarStateRef.current.active
             .map(codexSessionKey)
-            .filter((key) => !deletedSessionKeysRef.current.has(key) && !returnedKeys.has(key))
+            .filter((key) => !deletedSessionKeysRef.current.has(key) && !archivedKeys.has(key) && !returnedKeys.has(key))
           : []
         setStaleSessionKeys(staleKeys)
         updateSidebarState((current) => {
           const deletedKeys = new Set(current.deletedSessionKeys)
-          const sessions = result.sessions.filter((session) => !deletedKeys.has(codexSessionKey(session)))
+          const sessions = result.sessions.filter((session) => !deletedKeys.has(codexSessionKey(session)) && !archivedKeys.has(codexSessionKey(session)))
           const active = sessions.filter(({ thread }) => isActiveCodexSession(thread.status))
           const activeKeys = new Set(active.map(codexSessionKey))
           const terminal = sessions.filter(({ thread }) => !isActiveCodexSession(thread.status))
           const terminalKeys = new Set(terminal.map(codexSessionKey))
-          const previousActive = current.active.filter((session) => !deletedKeys.has(codexSessionKey(session)))
+          const previousActive = current.active.filter((session) => !deletedKeys.has(codexSessionKey(session)) && !archivedKeys.has(codexSessionKey(session)))
           const previousActiveByKey = new Map(previousActive.map((session) => [codexSessionKey(session), session]))
           const pendingByKey = new Map(current.pending
-            .filter((session) => !deletedKeys.has(codexSessionKey(session)))
+            .filter((session) => !deletedKeys.has(codexSessionKey(session)) && !archivedKeys.has(codexSessionKey(session)))
             .map((session) => [codexSessionKey(session), session]))
           const acknowledgedByKey = new Map(current.acknowledged
-            .filter((session) => !deletedKeys.has(codexSessionKey(session)))
+            .filter((session) => !deletedKeys.has(codexSessionKey(session)) && !archivedKeys.has(codexSessionKey(session)))
             .map((session) => [codexSessionKey(session), session]))
 
           active.forEach((session) => {

@@ -186,8 +186,16 @@ type CodexActiveSession struct {
 
 // CodexActiveSessionList defines model for CodexActiveSessionList.
 type CodexActiveSessionList struct {
-	Sessions  []CodexActiveSession `json:"sessions"`
-	Truncated bool                 `json:"truncated"`
+	// ArchivedSessions Cron sessions archived since the requested polling timestamp, used to remove them from stale sidebar state
+	ArchivedSessions []CodexArchivedSession `json:"archived_sessions"`
+	Sessions         []CodexActiveSession   `json:"sessions"`
+	Truncated        bool                   `json:"truncated"`
+}
+
+// CodexArchivedSession defines model for CodexArchivedSession.
+type CodexArchivedSession struct {
+	Project   string `json:"project"`
+	SessionId string `json:"session_id"`
 }
 
 // CodexConfigFile defines model for CodexConfigFile.

@@ -113,7 +113,7 @@ export default function App() {
     agentSidebar.setOpen(true)
   }, [agentSidebar.setMode, agentSidebar.setOpen, agentSidebar.setPaneId])
 
-  const handleOpenCodexSession = useCallback(async (preferredProject: string, threadId: string) => {
+  const handleOpenCodexSession = useCallback(async (preferredProject: string, threadId: string, unarchive = false) => {
     setError(null)
     let sessionProject: string | null = null
     let lookupError: unknown = null
@@ -127,6 +127,9 @@ export default function App() {
     }
     const candidateProjects = [...new Set([preferredProject, project, ...registeredProjects].filter(Boolean))]
     for (const candidate of candidateProjects) {
+      if (unarchive) {
+        try { await api.unarchiveCodexThread(threadId, candidate) } catch (error) { lookupError = error }
+      }
       try {
         const result = await api.getCodexThreadHistory(threadId, { limit: 1 }, candidate)
         if (result.thread.thread_id === threadId) {
@@ -134,7 +137,16 @@ export default function App() {
           break
         }
       } catch (error) {
-        lookupError = error
+        try {
+          if (!unarchive) await api.unarchiveCodexThread(threadId, candidate)
+          const result = await api.getCodexThreadHistory(threadId, { limit: 1 }, candidate)
+          if (result.thread.thread_id === threadId) {
+            sessionProject = candidate
+            break
+          }
+        } catch (unarchiveError) {
+          lookupError = unarchiveError ?? error
+        }
       }
     }
     if (!sessionProject) {
@@ -352,7 +364,7 @@ export default function App() {
               <Routes>
               <Route path="/projects" element={<ProjectsPage onChanged={refreshMeta} />} />
               <Route path="/stats" element={<StatsPage />} />
-              <Route path="/agent-crons" element={<AgentCronsPage />} />
+              <Route path="/agent-crons" element={<AgentCronsPage onOpenCodexSession={handleOpenCodexSession} />} />
               {project ? (
                 <>
                   <Route

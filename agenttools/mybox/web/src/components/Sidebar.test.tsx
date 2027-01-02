@@ -223,6 +223,45 @@ describe('AppSidebar agent navigation', () => {
     })
   })
 
+  it('does not turn an archived cron session into a completed sidebar item', async () => {
+    const archivedThread = {
+      thread_id: 'cron-finished',
+      title: 'Cron run',
+      preview: '',
+      created_at: 1,
+      updated_at: 1,
+      status: 'running',
+      model: '',
+    }
+    window.localStorage.setItem('mybox.codex.sidebar-sessions.v1', JSON.stringify({
+      active: [{ project: 'demo', thread: archivedThread }],
+      pending: [],
+      acknowledged: [],
+      deletedSessionKeys: [],
+      lastPolledAt: Math.floor(Date.now() / 1000),
+    }))
+    mocks.listActiveCodexSessions.mockResolvedValue({
+      sessions: [],
+      truncated: false,
+      archived_sessions: [{ project: 'demo', session_id: 'cron-finished' }],
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/projects/demo/dashboard']}>
+        <SidebarProvider>
+          <AppSidebar meta={meta} project="demo" herdr={herdr} gitStatus={{}} />
+        </SidebarProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('sidebar-codex-agent-demo-cron-finished')).not.toBeInTheDocument()
+      const state = JSON.parse(window.localStorage.getItem('mybox.codex.sidebar-sessions.v1') ?? '{}')
+      expect(state.active).toHaveLength(0)
+      expect(state.pending).toHaveLength(0)
+    })
+  })
+
   it('uses the live Codex panel status before the session list refreshes', async () => {
     const idleHerdr = {
       ...herdr,

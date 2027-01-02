@@ -51,6 +51,9 @@ type ServerInterface interface {
 	// RenameCodexThread Rename a Codex conversation
 	// (PATCH /api/codex/threads/{id}/name)
 	RenameCodexThread(w http.ResponseWriter, r *http.Request, id string)
+	// UnarchiveCodexThread Restore an archived Codex conversation
+	// (POST /api/codex/threads/{id}/unarchive)
+	UnarchiveCodexThread(w http.ResponseWriter, r *http.Request, id string)
 	// ListFiles List files in the project directory tree
 	// (GET /api/files)
 	ListFiles(w http.ResponseWriter, r *http.Request, params ListFilesParams)
@@ -645,6 +648,32 @@ func (siw *ServerInterfaceWrapper) RenameCodexThread(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenameCodexThread(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnarchiveCodexThread operation middleware
+func (siw *ServerInterfaceWrapper) UnarchiveCodexThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnarchiveCodexThread(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1677,6 +1706,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/codex/threads/{id}", wrapper.DeleteCodexThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/threads/{id}", wrapper.GetCodexThreadHistory)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/codex/threads/{id}/name", wrapper.RenameCodexThread)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/codex/threads/{id}/unarchive", wrapper.UnarchiveCodexThread)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/codex/threads/{id}/fork", wrapper.ForkCodexThread)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/diagnostics/content", wrapper.GetCodexDiagnosticContent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/codex/diagnostics/skill-files", wrapper.GetCodexSkillFiles)

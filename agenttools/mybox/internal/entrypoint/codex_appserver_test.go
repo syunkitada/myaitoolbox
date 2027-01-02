@@ -208,6 +208,64 @@ func TestDeleteAllCodexThreadsReportsPartialFailure(t *testing.T) {
 	}
 }
 
+func TestUnarchiveCodexThreadAcceptsArchivedProjectThread(t *testing.T) {
+	server, app := newTestServer(t)
+	called := filepath.Join(t.TempDir(), "unarchived.txt")
+	installUnarchiveFakeCodexAppServer(t, server, app.Project.Path, called)
+
+	rec := do(t, server, http.MethodPost, "/api/codex/threads/archived-thread/unarchive", nil, "X-Project", "test")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unarchive status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var response map[string]bool
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || !response["ok"] {
+		t.Fatalf("unarchive response = %s, error = %v", rec.Body.String(), err)
+	}
+	data, err := os.ReadFile(called)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "archived-thread\n" {
+		t.Fatalf("unarchived thread ids = %q", data)
+	}
+}
+
+func installUnarchiveFakeCodexAppServer(t *testing.T, server *Server, projectDir, called string) {
+	t.Helper()
+	server.codexAppServer.stdioTransport = true
+	binDir := t.TempDir()
+	script := `#!/bin/sh
+if [ "$1" = "app-server" ] && [ "$2" = "daemon" ]; then
+  if [ "$3" = "version" ]; then printf '%s\n' '{"status":"running","socketPath":"/tmp/codex-test.sock"}'; fi
+  exit 0
+fi
+while IFS= read -r line; do
+  request_id=$(printf '%s\n' "$line" | sed -E 's/.*"id":([0-9]+).*/\1/')
+  case "$line" in
+    *'"method":"initialize"'*) printf '{"id":%s,"result":{}}\n' "$request_id" ;;
+    *'"method":"thread/list"'*)
+      case "$line" in
+        *'"archived":true'*) printf '{"id":%s,"result":{"data":[{"id":"archived-thread","cwd":"%s"}],"nextCursor":null}}\n' "$request_id" "$MYBOX_TEST_PROJECT" ;;
+        *) printf '{"id":%s,"result":{"data":[],"nextCursor":null}}\n' "$request_id" ;;
+      esac
+      ;;
+    *'"method":"thread/unarchive"'*)
+      thread_id=$(printf '%s\n' "$line" | sed -E 's/.*"threadId":"([^"]+)".*/\1/')
+      printf '%s\n' "$thread_id" >> "$MYBOX_TEST_UNARCHIVED_FILE"
+      printf '{"id":%s,"result":{"thread":{"id":"%s"}}}\n' "$request_id" "$thread_id"
+      ;;
+  esac
+done
+`
+	codexPath := filepath.Join(binDir, "codex")
+	if err := os.WriteFile(codexPath, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("MYBOX_TEST_PROJECT", projectDir)
+	t.Setenv("MYBOX_TEST_UNARCHIVED_FILE", called)
+}
+
 func TestCodexPathWithinProjectRejectsCaseDistinctSibling(t *testing.T) {
 	parent := t.TempDir()
 	projectDir := filepath.Join(parent, "MixedCaseProject")

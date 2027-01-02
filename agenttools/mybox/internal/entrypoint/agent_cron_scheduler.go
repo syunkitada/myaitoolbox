@@ -18,6 +18,7 @@ import (
 )
 
 const agentCronPollInterval = time.Second
+const agentCronArchiveRetryInterval = time.Minute
 
 type agentCronScheduler struct {
 	server *Server
@@ -265,13 +266,13 @@ func (s *agentCronScheduler) startScheduledRunLocked(ctx context.Context, projec
 	state.ActiveRunID = &id
 	if err := store.SaveState(def.Name, state); err != nil {
 		reason := "could not save cron state before starting the session: " + err.Error()
-		s.finishCronRunLocked(project.Name, store, run, "failed", &reason)
+		s.finishCronRunLocked(project, store, run, "failed", &reason)
 		return fmt.Errorf("save state before session start: %w", err)
 	}
 	session, err := s.server.startAgentSession(ctx, project.Name, project.Path, def.Prompt)
 	if err != nil {
 		reason := err.Error()
-		s.finishCronRunLocked(project.Name, store, run, "failed", &reason)
+		s.finishCronRunLocked(project, store, run, "failed", &reason)
 		return fmt.Errorf("start session: %w", err)
 	}
 	run.SessionID = &session.SessionID
@@ -331,7 +332,11 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 			continue
 		}
 		if !isActiveCronStatus(run.Status) {
-			delete(s.activeRuns, key)
+			if run.FinishedAt != nil && run.SessionID != nil && run.ArchivedAt == nil {
+				s.finishCronRun(ctx, project, store, run, run.Status, run.FailureReason)
+			} else {
+				delete(s.activeRuns, key)
+			}
 			continue
 		}
 		if run.SessionID == nil || strings.TrimSpace(*run.SessionID) == "" {
@@ -340,7 +345,7 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 			// startup left behind by a service restart or crash.
 			if time.Since(run.StartedAt) > codexAppServerRequestTimeout+15*time.Second {
 				reason := "mybox stopped before the Codex session ID was recorded"
-				s.finishCronRun(ctx, project.Name, store, run, "failed", &reason)
+				s.finishCronRun(ctx, project, store, run, "failed", &reason)
 			}
 			continue
 		}
@@ -355,7 +360,7 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 		if err != nil {
 			if isMissingCodexCronSession(err) {
 				reason := err.Error()
-				s.finishCronRun(ctx, project.Name, store, run, "failed", &reason)
+				s.finishCronRun(ctx, project, store, run, "failed", &reason)
 			}
 			continue
 		}
@@ -369,7 +374,7 @@ func (s *agentCronScheduler) monitorProjectRuns(ctx context.Context, project dom
 			}
 			continue
 		}
-		s.finishCronRun(ctx, project.Name, store, run, status, nil)
+		s.finishCronRun(ctx, project, store, run, status, nil)
 	}
 }
 
@@ -380,17 +385,17 @@ func (s *agentCronScheduler) recoverProjectRuns(ctx context.Context, project dom
 		return
 	}
 	for _, run := range runs {
-		if isActiveCronStatus(run.Status) {
+		if isActiveCronStatus(run.Status) || (run.SessionID != nil && run.ArchivedAt == nil && run.FinishedAt != nil) {
 			s.activeRuns[agentCronRunKey{project: project.Name, name: run.Name, id: run.ID}] = struct{}{}
 		}
 	}
 }
 
-func (s *agentCronScheduler) finishCronRun(ctx context.Context, project string, store *agentcron.Store, run agentcron.Run, status string, reason *string) {
+func (s *agentCronScheduler) finishCronRun(ctx context.Context, project domain.Project, store *agentcron.Store, run agentcron.Run, status string, reason *string) {
 	release, err := store.AcquireCronLock(ctx, run.Name)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			log.Printf("mybox: acquire cron lock to finish %q/%q: %v", project, run.Name, err)
+			log.Printf("mybox: acquire cron lock to finish %q/%q: %v", project.Name, run.Name, err)
 		}
 		return
 	}
@@ -398,16 +403,17 @@ func (s *agentCronScheduler) finishCronRun(ctx context.Context, project string, 
 	s.finishCronRunLocked(project, store, run, status, reason)
 }
 
-func (s *agentCronScheduler) finishCronRunLocked(project string, store *agentcron.Store, run agentcron.Run, status string, reason *string) {
-	run.Status = status
-	run.FailureReason = reason
-	finished := time.Now().UTC()
-	run.FinishedAt = &finished
-	if err := store.SaveRun(run); err != nil {
-		log.Printf("mybox: finish agent cron run %q: %v", run.Name, err)
-		return
+func (s *agentCronScheduler) finishCronRunLocked(project domain.Project, store *agentcron.Store, run agentcron.Run, status string, reason *string) {
+	if run.FinishedAt == nil {
+		run.Status = status
+		run.FailureReason = reason
+		finished := time.Now().UTC()
+		run.FinishedAt = &finished
+		if err := store.SaveRun(run); err != nil {
+			log.Printf("mybox: finish agent cron run %q: %v", run.Name, err)
+			return
+		}
 	}
-	delete(s.activeRuns, agentCronRunKey{project: project, name: run.Name, id: run.ID})
 	state, err := store.LoadState(run.Name)
 	if err == nil && state.ActiveRunID != nil && *state.ActiveRunID == run.ID {
 		state.ActiveRunID = nil
@@ -415,6 +421,47 @@ func (s *agentCronScheduler) finishCronRunLocked(project string, store *agentcro
 			log.Printf("mybox: clear agent cron state %q: %v", run.Name, err)
 		}
 	}
+	key := agentCronRunKey{project: project.Name, name: run.Name, id: run.ID}
+	if run.SessionID == nil || strings.TrimSpace(*run.SessionID) == "" || run.ArchivedAt != nil {
+		delete(s.activeRuns, key)
+		return
+	}
+	if run.ArchiveAttemptedAt != nil && time.Since(*run.ArchiveAttemptedAt) < agentCronArchiveRetryInterval {
+		return
+	}
+	attemptedAt := time.Now().UTC()
+	run.ArchiveAttemptedAt = &attemptedAt
+	if err := store.SaveRun(run); err != nil {
+		log.Printf("mybox: record agent cron archive attempt %q: %v", run.Name, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), codexAppServerRequestTimeout)
+	defer cancel()
+	p, err := s.server.codexAppServer.ensure(ctx, project.Path)
+	if err == nil {
+		var archived bool
+		archived, err = codexProjectThreadInArchiveState(ctx, p, project.Path, *run.SessionID, true)
+		if err == nil && !archived {
+			_, err = p.request(ctx, "thread/archive", map[string]string{"threadId": *run.SessionID})
+		}
+	}
+	if err != nil {
+		message := err.Error()
+		run.ArchiveError = &message
+		if saveErr := store.SaveRun(run); saveErr != nil {
+			log.Printf("mybox: record agent cron archive failure %q: %v", run.Name, saveErr)
+		}
+		log.Printf("mybox: archive agent cron session %q/%q: %v", project.Name, run.Name, err)
+		return
+	}
+	archivedAt := time.Now().UTC()
+	run.ArchivedAt = &archivedAt
+	run.ArchiveError = nil
+	if err := store.SaveRun(run); err != nil {
+		log.Printf("mybox: record archived agent cron session %q: %v", run.Name, err)
+		return
+	}
+	delete(s.activeRuns, key)
 }
 
 func isMissingCodexCronSession(err error) bool {

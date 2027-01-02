@@ -37,14 +37,17 @@ type Definition struct {
 }
 
 type Run struct {
-	ID            string     `yaml:"run_id" json:"run_id"`
-	Name          string     `yaml:"name" json:"name"`
-	ScheduledAt   time.Time  `yaml:"scheduled_at" json:"scheduled_at"`
-	Status        string     `yaml:"status" json:"status"`
-	SessionID     *string    `yaml:"session_id" json:"session_id"`
-	StartedAt     time.Time  `yaml:"started_at" json:"started_at"`
-	FinishedAt    *time.Time `yaml:"finished_at" json:"finished_at"`
-	FailureReason *string    `yaml:"failure_reason" json:"failure_reason"`
+	ID                 string     `yaml:"run_id" json:"run_id"`
+	Name               string     `yaml:"name" json:"name"`
+	ScheduledAt        time.Time  `yaml:"scheduled_at" json:"scheduled_at"`
+	Status             string     `yaml:"status" json:"status"`
+	SessionID          *string    `yaml:"session_id" json:"session_id"`
+	StartedAt          time.Time  `yaml:"started_at" json:"started_at"`
+	FinishedAt         *time.Time `yaml:"finished_at" json:"finished_at"`
+	FailureReason      *string    `yaml:"failure_reason" json:"failure_reason"`
+	ArchivedAt         *time.Time `yaml:"archived_at,omitempty" json:"archived_at,omitempty"`
+	ArchiveAttemptedAt *time.Time `yaml:"archive_attempted_at,omitempty" json:"archive_attempted_at,omitempty"`
+	ArchiveError       *string    `yaml:"archive_error,omitempty" json:"archive_error,omitempty"`
 }
 
 type State struct {
@@ -400,6 +403,57 @@ func (s *Store) ListRuns(ctx context.Context, name string, limit int) ([]Run, er
 	sort.Slice(runs, func(i, j int) bool { return runs[i].ScheduledAt.After(runs[j].ScheduledAt) })
 	if limit > 0 && len(runs) > limit {
 		runs = runs[:limit]
+	}
+	return runs, nil
+}
+
+func (s *Store) ListArchivedSessionsSince(ctx context.Context, since time.Time) ([]Run, error) {
+	root := filepath.Join(s.runtimeRoot, "runs")
+	nameDirs, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		return []Run{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	runs := make([]Run, 0)
+	for _, dir := range nameDirs {
+		if !dir.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(root, dir.Name()))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if entry.IsDir() || filepath.Ext(entry.Name()) != ".yaml" {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return nil, err
+			}
+			if info.ModTime().Before(since) {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(root, dir.Name(), entry.Name()))
+			if err != nil {
+				return nil, err
+			}
+			var run Run
+			if err := yaml.Unmarshal(data, &run); err != nil {
+				return nil, fmt.Errorf("read cron run %q: %w", entry.Name(), err)
+			}
+			if run.ArchivedAt != nil && run.SessionID != nil {
+				runs = append(runs, run)
+			}
+		}
 	}
 	return runs, nil
 }

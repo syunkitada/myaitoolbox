@@ -469,6 +469,7 @@ export interface CodexActiveSession {
 export interface CodexActiveSessionList {
   sessions: CodexActiveSession[]
   truncated: boolean
+  archived_sessions?: Array<{ project: string; session_id: string }>
 }
 
 export interface CodexThreadHistory {
@@ -688,6 +689,10 @@ export interface AgentCronRun {
   status: string
   started_at: string
   finished_at?: string | null
+  session_id?: string | null
+  archived_at?: string | null
+  archive_attempted_at?: string | null
+  archive_error?: string | null
   failure_reason?: string | null
 }
 
@@ -900,6 +905,14 @@ export const api = {
     request<{ ok: boolean }>(
       'DELETE',
       `/api/codex/threads/${encodeURIComponent(threadId)}`,
+      undefined,
+      project,
+    ),
+
+  unarchiveCodexThread: (threadId: string, project?: string) =>
+    request<{ ok: boolean }>(
+      'POST',
+      `/api/codex/threads/${encodeURIComponent(threadId)}/unarchive`,
       undefined,
       project,
     ),

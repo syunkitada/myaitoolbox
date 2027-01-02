@@ -24,6 +24,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/syunkitada/myaitoolbox/mybox/internal/domain"
 	"github.com/syunkitada/myaitoolbox/mybox/internal/entrypoint/api"
+	"github.com/syunkitada/myaitoolbox/mybox/internal/infrastructure/agentcron"
 )
 
 const (
@@ -1645,7 +1646,7 @@ func (s *Server) ListCodexActiveSessions(w http.ResponseWriter, r *http.Request,
 	}
 	roots := codexProjectRoots(projects)
 	if len(roots) == 0 {
-		writeJSONResponse(w, http.StatusOK, api.CodexActiveSessionList{Sessions: []api.CodexActiveSession{}})
+		writeJSONResponse(w, http.StatusOK, api.CodexActiveSessionList{Sessions: []api.CodexActiveSession{}, ArchivedSessions: []api.CodexArchivedSession{}})
 		return
 	}
 
@@ -1675,6 +1676,19 @@ func (s *Server) ListCodexActiveSessions(w http.ResponseWriter, r *http.Request,
 		writeError(w, err)
 		return
 	}
+	archivedSessions := make([]api.CodexArchivedSession, 0)
+	if since > 0 {
+		for _, project := range projects {
+			runs, err := agentcron.NewStore(project.Path, project.Name).ListArchivedSessionsSince(ctx, time.Unix(since, 0))
+			if err != nil {
+				writeError(w, fmt.Errorf("read archived cron sessions for project %q: %w", project.Name, err))
+				return
+			}
+			for _, run := range runs {
+				archivedSessions = append(archivedSessions, api.CodexArchivedSession{Project: project.Name, SessionId: *run.SessionID})
+			}
+		}
+	}
 	for index := range sessions {
 		key := codexThreadKey{project: sessions[index].Project, thread: sessions[index].Thread.ThreadId}
 		if isCodexActiveStatus(sessions[index].Thread.Status) {
@@ -1686,7 +1700,7 @@ func (s *Server) ListCodexActiveSessions(w http.ResponseWriter, r *http.Request,
 			sessions[index].Thread.Status = status
 		}
 	}
-	writeJSONResponse(w, http.StatusOK, api.CodexActiveSessionList{Sessions: sessions, Truncated: truncated})
+	writeJSONResponse(w, http.StatusOK, api.CodexActiveSessionList{Sessions: sessions, Truncated: truncated, ArchivedSessions: archivedSessions})
 }
 
 func (s *Server) CreateCodexThread(w http.ResponseWriter, r *http.Request) {
@@ -1891,6 +1905,35 @@ func (s *Server) DeleteCodexThread(w http.ResponseWriter, r *http.Request, id st
 		}
 	}
 	if _, err := p.request(ctx, "thread/delete", map[string]string{"threadId": id}); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSONResponse(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) UnarchiveCodexThread(w http.ResponseWriter, r *http.Request, id string) {
+	app, err := s.getApp(r)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	p, err := s.codexAppServer.ensure(r.Context(), app.Project.Path)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), codexAppServerRequestTimeout)
+	defer cancel()
+	belongsToProject, err := s.codexAppServer.threadBelongsToProject(ctx, p, app.Project.Name, app.Project.Path, id)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !belongsToProject {
+		writeError(w, &httpError{status: http.StatusNotFound, err: errCodexConversationNotInProject})
+		return
+	}
+	if _, err := p.request(ctx, "thread/unarchive", map[string]string{"threadId": id}); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -2519,10 +2562,20 @@ func (m *codexAppServerManager) threadBelongsToProject(ctx context.Context, p *c
 }
 
 func codexProjectThreadIsListed(ctx context.Context, p *codexAppServerProcess, projectDir, threadID string) (bool, error) {
+	for _, archived := range []bool{false, true} {
+		found, err := codexProjectThreadInArchiveState(ctx, p, projectDir, threadID, archived)
+		if err != nil || found {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
+func codexProjectThreadInArchiveState(ctx context.Context, p *codexAppServerProcess, projectDir, threadID string, archived bool) (bool, error) {
 	cursor := ""
 	scanned := 0
 	for {
-		params := map[string]any{"limit": codexThreadPageSize, "sortKey": "updated_at", "sortDirection": "desc", "archived": false}
+		params := map[string]any{"limit": codexThreadPageSize, "sortKey": "updated_at", "sortDirection": "desc", "archived": archived}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
@@ -2543,10 +2596,7 @@ func codexProjectThreadIsListed(ctx context.Context, p *codexAppServerProcess, p
 				return thread.ParentThreadID == nil && codexPathWithinProject(projectDir, thread.CWD), nil
 			}
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			return false, nil
-		}
-		if scanned >= codexThreadScanLimit {
+		if page.NextCursor == nil || *page.NextCursor == "" || scanned >= codexThreadScanLimit {
 			return false, nil
 		}
 		cursor = *page.NextCursor

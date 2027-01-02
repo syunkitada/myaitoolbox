@@ -248,6 +248,7 @@ myproject/
 - `$XDG_CONFIG_HOME/mybox/config.yaml`（デフォルト `~/.config/mybox/config.yaml`）にプロジェクト一覧、デフォルトプロジェクト、cron有効設定 `agent_cron.enabled` を保存します。`MYBOX_CONFIG` 環境変数でパスを変更できます。cron有効設定がない場合は有効です。
 - お気に入り・最近開いたファイルなどの状態は同じディレクトリの `state.yaml` に保存され、最近開いたファイルはプロジェクト単位で分離されます。ファイルまたはディレクトリを削除すると、対応するお気に入りも自動的に削除されます。
 - cronの状態、実行履歴、scheduler lockは `${XDG_STATE_HOME:-$HOME/.local/state}/myaitoolbox/mybox/agent-cron/<project-name>/` に保存します。projectのGitには入りません。旧SHA-256ディレクトリがある場合はscheduler lock解放後に移行し、旧パスを互換symlinkとして残します。
+- cron agentの実行が終わるとCodex sessionをarchiveし、Agent Cronの実行履歴にはarchive時刻または最後のarchive失敗を記録します。失敗したarchiveはschedulerが1分間隔で再試行します。「ログを読む」ではarchive状態を保ったまま会話を読み取り専用で表示します。コマンド実行結果や変更ファイル差分も展開して確認できます。「会話を開く」ではsessionをunarchiveしてCodexチャットに表示します。
 - runtimeの識別にはproject nameを使うため、プロジェクト名を変えると新しいstate領域になります。後で同じ名前を再利用すると、その名前の過去履歴も見えるようになります。
 
 ## 開発

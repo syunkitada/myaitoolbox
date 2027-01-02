@@ -1501,6 +1501,19 @@ paths:
       responses:
         "200":
           description: Conversation renamed
+  /api/codex/threads/{id}/unarchive:
+    post:
+      operationId: unarchiveCodexThread
+      summary: Restore an archived Codex conversation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Conversation restored
           content:
             application/json:
               schema:
@@ -2502,6 +2515,20 @@ components:
         failure_reason:
           type: string
           nullable: true
+        archived_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp when the completed Codex conversation was archived
+        archive_attempted_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the last archive attempt; failed attempts are retried after a short delay
+        archive_error:
+          type: string
+          nullable: true
+          description: Last archive failure; the scheduler retries while this is present
     TaskTemplate:
       type: object
       required: [content]
@@ -2781,7 +2808,7 @@ components:
           $ref: "#/components/schemas/CodexThread"
     CodexActiveSessionList:
       type: object
-      required: [sessions, truncated]
+      required: [sessions, truncated, archived_sessions]
       properties:
         sessions:
           type: array
@@ -2789,6 +2816,19 @@ components:
             $ref: "#/components/schemas/CodexActiveSession"
         truncated:
           type: boolean
+        archived_sessions:
+          type: array
+          description: Cron sessions archived since the requested polling timestamp, used to remove them from stale sidebar state
+          items:
+            $ref: "#/components/schemas/CodexArchivedSession"
+    CodexArchivedSession:
+      type: object
+      required: [project, session_id]
+      properties:
+        project:
+          type: string
+        session_id:
+          type: string
     CodexThreadHistory:
       type: object
       required: [thread, turns, next_cursor]
