@@ -2905,15 +2905,7 @@ func normalizeCodexThreadStatus(status string) string {
 }
 
 func summarizeCodexThread(thread codexThreadRecord) api.CodexThread {
-	title := "New Codex conversation"
-	if thread.Name != nil && strings.TrimSpace(*thread.Name) != "" {
-		title = strings.TrimSpace(*thread.Name)
-	} else if strings.TrimSpace(thread.Preview) != "" {
-		title = strings.TrimSpace(thread.Preview)
-	}
-	if len([]rune(title)) > 96 {
-		title = string([]rune(title)[:93]) + "…"
-	}
+	title := codexThreadTitle(thread)
 	status := "idle"
 	var statusValue struct {
 		Type string `json:"type"`
@@ -2931,4 +2923,17 @@ func summarizeCodexThread(thread codexThreadRecord) api.CodexThread {
 		model = *thread.Model
 	}
 	return api.CodexThread{ThreadId: thread.ID, Title: title, Preview: thread.Preview, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Status: status, Model: model, Cwd: &thread.CWD}
+}
+
+func codexThreadTitle(thread codexThreadRecord) string {
+	title := "New Codex conversation"
+	if thread.Name != nil && strings.TrimSpace(*thread.Name) != "" {
+		title = strings.TrimSpace(*thread.Name)
+	} else if strings.TrimSpace(thread.Preview) != "" {
+		title = strings.TrimSpace(thread.Preview)
+	}
+	if len([]rune(title)) > 96 {
+		title = string([]rune(title)[:93]) + "…"
+	}
+	return title
 }

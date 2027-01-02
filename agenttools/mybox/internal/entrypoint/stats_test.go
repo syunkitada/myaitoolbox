@@ -22,6 +22,7 @@ func TestStatsAPI(t *testing.T) {
 		TokenUsage: &codextokenusage.TokenCounts{TotalTokens: &total},
 	}))
 	s, _ := newTestServer(t)
+	s.codexAppServer = nil
 
 	rec := do(t, s, http.MethodGet, "/api/stats", nil)
 	require.Equal(t, http.StatusOK, rec.Code)

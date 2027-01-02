@@ -631,6 +631,7 @@ export interface StatsRecordedTokenUsageDaily {
 
 export interface StatsRecordedTokenUsageSession {
   session_id: string
+  title?: string
   agent_id?: string
   agent_type?: string
   model?: string

@@ -31,7 +31,7 @@ Hook登録が重複すると同じrequestが複数回記録されます。mybox 
 
 ## myboxで見る
 
-myboxを起動し、Stats画面の「Codex usage」タブを開くとローカルhook記録が表示されます。期間は直近7つのUTC日付です。日別合計とsession / subagent / model別の上位100グループを確認できます。件数にはtoken usageが取得できなかったrequest数も示します。session IDはCodexから渡された値を表示します。
+myboxを起動し、Stats画面の「Codex usage」タブを開くとローカルhook記録が表示されます。期間は直近7つのUTC日付です。日別合計とsession / subagent / model別の上位100グループを確認できます。Codexのthread listでタイトルを解決できたsessionはタイトルとsession IDを表示します。タイトルを取得できないsessionはIDを表示します。件数にはtoken usageが取得できなかったrequest数も示します。
 
 この記録はhookが有効で、collectorがCodexのPATHから起動できる状態になって以降だけを対象にします。hookがreview待ち、無効、または実行エラーの場合、その期間の記録は欠けます。hookの標準出力は空のまま、記録に失敗した場合は標準エラーへ出力します。
 

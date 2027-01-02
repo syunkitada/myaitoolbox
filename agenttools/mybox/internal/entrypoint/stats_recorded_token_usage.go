@@ -1,6 +1,7 @@
 package entrypoint
 
 import (
+	"context"
 	"os"
 	"sort"
 	"time"
@@ -43,6 +44,7 @@ type statsRecordedTokenUsageDaily struct {
 
 type statsRecordedTokenUsageSession struct {
 	SessionID        string    `json:"session_id"`
+	Title            string    `json:"title,omitempty"`
 	AgentID          string    `json:"agent_id,omitempty"`
 	AgentType        string    `json:"agent_type,omitempty"`
 	Model            string    `json:"model,omitempty"`
@@ -60,7 +62,7 @@ type recordedTokenUsageSessionKey struct {
 	model     string
 }
 
-func (s *Server) recordedTokenUsageSnapshot() statsRecordedTokenUsage {
+func (s *Server) recordedTokenUsageSnapshot(ctx context.Context) statsRecordedTokenUsage {
 	s.recordedTokenUsageMu.Lock()
 	defer s.recordedTokenUsageMu.Unlock()
 	if s.recordedTokenUsageCached != nil && time.Since(s.recordedTokenUsageAt) < recordedTokenUsageCacheTTL {
@@ -71,12 +73,19 @@ func (s *Server) recordedTokenUsageSnapshot() statsRecordedTokenUsage {
 		return statsRecordedTokenUsage{Error: "Local token records are unavailable", Daily: []statsRecordedTokenUsageDaily{}, Sessions: []statsRecordedTokenUsageSession{}}
 	}
 	result := collectRecordedTokenUsage(codextokenusage.NewStore(root), time.Now())
+	s.resolveRecordedTokenUsageTitles(ctx, result.Sessions)
 	if _, err := os.Stat(root); os.IsNotExist(err) {
 		result.Error = "No local hook records have been collected yet"
 	}
 	s.recordedTokenUsageCached = &result
 	s.recordedTokenUsageAt = time.Now()
 	return result
+}
+
+func applyRecordedTokenUsageTitles(sessions []statsRecordedTokenUsageSession, titles map[string]string) {
+	for index := range sessions {
+		sessions[index].Title = titles[sessions[index].SessionID]
+	}
 }
 
 func collectRecordedTokenUsage(store *codextokenusage.Store, now time.Time) statsRecordedTokenUsage {

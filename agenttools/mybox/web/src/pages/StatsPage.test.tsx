@@ -83,7 +83,7 @@ describe('StatsPage Codex usage', () => {
         cache_write_input_tokens: 0,
         reasoning_output_tokens: 8,
         daily: [{ date: '2026-12-27', record_count: 3, usage_record_count: 2, total_tokens: 120, input_tokens: 100, output_tokens: 20 }],
-        sessions: [{ session_id: 'thread-abc', model: 'gpt-6', record_count: 3, usage_record_count: 2, total_tokens: 120, input_tokens: 100, output_tokens: 20, last_observed_at: '2026-12-27T00:00:00Z' }],
+        sessions: [{ session_id: 'thread-abc', title: 'Investigate token usage', model: 'gpt-6', record_count: 3, usage_record_count: 2, total_tokens: 120, input_tokens: 100, output_tokens: 20, last_observed_at: '2026-12-27T00:00:00Z' }],
         session_count: 1,
         sessions_truncated: false,
       },
@@ -107,6 +107,7 @@ describe('StatsPage Codex usage', () => {
     expect(screen.getByTitle('2026-12-26: 52,292,521 tokens')).toBeInTheDocument()
     expect(screen.getByTestId('recorded-token-usage')).toBeInTheDocument()
     expect(screen.getByText('Locally recorded token usage')).toBeInTheDocument()
+    expect(screen.getByText('Investigate token usage')).toBeInTheDocument()
     expect(screen.getByText('thread-abc')).toBeInTheDocument()
     expect(screen.getByText(/separate from account quota/)).toBeInTheDocument()
   })

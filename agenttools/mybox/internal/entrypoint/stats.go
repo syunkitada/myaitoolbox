@@ -788,7 +788,7 @@ func (s *Server) GetStats(w http.ResponseWriter, r *http.Request) {
 		SelfProcess:        selfProcess,
 		FocusedProcesses:   focused,
 		CodexUsage:         s.codexUsageSnapshot(r.Context()),
-		RecordedTokenUsage: s.recordedTokenUsageSnapshot(),
+		RecordedTokenUsage: s.recordedTokenUsageSnapshot(r.Context()),
 		CollectedAt:        time.Now(),
 	})
 }

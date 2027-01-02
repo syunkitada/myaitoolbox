@@ -18,6 +18,7 @@
 | [`codex.go`](./codex.go) | Codex CLIの読み取り専用診断、プロジェクトの作業ディレクトリとGitルート、設定メタデータ、Config・AGENTS.md・Skills本文、Skillディレクトリ一覧、MCP設定の収集。本文取得時のパス検証、Config・AGENTS.md・Skillのシンボリックリンク対応、上限、Config秘匿値マスクも担当する。 |
 | [`codex_test.go`](./codex_test.go) | Codex診断のCLI出力解析、本文取得、Skillディレクトリ一覧、パス検証、秘匿値マスク、部分エラーのHTTPテスト。 |
 | [`codex_appserver.go`](./codex_appserver.go) | ローカルCodex app-serverの起動・JSON-RPC/WebSocket中継、スレッド単位のトークン利用量取得、プロジェクト範囲内の読み取り専用履歴、会話のフォーク・名前変更・archive解除と派生会話を含む完全削除、全ページ・アーカイブ済み会話を含むプロジェクト内会話の一括削除、未送信スレッドの購読期限・切断時解放、解除結果が不確かな購読の再試行と再接続前の照合、別のCodexアプリへの明示的な委譲時に全mybox接続と監視購読を解除し、自動再購読を抑止する処理、プロセス終了時の購読状態・該当WebSocket接続解放、全登録プロジェクトの稼働中・指定時刻以降の終了セッションとcron archive sessionを取得するAPI、ターン操作と承認応答、Plan/Defaultモード切替とGoalの取得・設定・一時停止・再開・削除、他プロセスの書き込み競合通知。 |
+| [`codex_thread_titles.go`](./codex_thread_titles.go) / [`codex_thread_titles_test.go`](./codex_thread_titles_test.go) | token usage session IDに対応するCodexタイトルを、通常・アーカイブ済みthread listから補完。 |
 | [`codex_appserver_test.go`](./codex_appserver_test.go) | Codex会話パスのプロジェクト境界、要求の許可リスト、読み取り専用履歴、全ページ・アーカイブ済み会話を含む一括削除と部分失敗、書き込み競合イベント、JSON-RPC ID、新規スレッド購読と購読解除、承認再試行、会話圧縮操作のテスト。 |
 | [`codex_usage.go`](./codex_usage.go) | Codex app-serverの `account/rateLimits/read` と `account/usage/read` からクォータウィンドウ・クレジット・トークン利用量を取得し、キャッシュと縮退表示を行うStats用コレクタ。 |
 | [`codex_usage_test.go`](./codex_usage_test.go) | Codex利用量のJSON解析、キャッシュと失敗時縮退、`/api/stats` への包含のテスト。 |

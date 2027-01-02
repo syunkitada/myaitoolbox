@@ -191,6 +191,7 @@ func TestCodexUsageSnapshotCachesFailureAndKeepsStaleSuccess(t *testing.T) {
 
 func TestStatsAPIIncludesCodexUsage(t *testing.T) {
 	s, _ := newTestServer(t)
+	s.codexAppServer = nil
 	s.codexUsageFetch = func(context.Context) (*statsCodexUsage, error) {
 		return parseCodexUsage(json.RawMessage(testCodexLimitsJSON), json.RawMessage(testCodexUsageJSON))
 	}

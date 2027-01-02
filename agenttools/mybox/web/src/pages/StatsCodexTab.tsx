@@ -353,7 +353,8 @@ export function RecordedTokenUsageCard({ usage }: { usage?: StatsRecordedTokenUs
                     {usage.sessions.map((session) => (
                       <div key={`${session.session_id}:${session.agent_id || ''}:${session.model || ''}`} className="flex items-start justify-between gap-3 border-b py-1 text-xs last:border-0">
                         <div className="min-w-0">
-                          <div className="truncate font-mono" title={session.session_id}>{session.session_id}</div>
+                          <div className="truncate font-medium" title={session.title || session.session_id}>{session.title || session.session_id}</div>
+                          {session.title && <div className="truncate font-mono text-muted-foreground" title={session.session_id}>{session.session_id}</div>}
                           <div className="text-muted-foreground">{[session.agent_type, session.model].filter(Boolean).join(' · ') || 'main agent'}</div>
                         </div>
                         <div className="shrink-0 text-right tabular-nums">

@@ -45,3 +45,17 @@ func TestCollectRecordedTokenUsageHandlesNoData(t *testing.T) {
 		t.Fatalf("unexpected empty usage: %+v", usage)
 	}
 }
+
+func TestApplyRecordedTokenUsageTitlesKeepsSessionIDs(t *testing.T) {
+	sessions := []statsRecordedTokenUsageSession{
+		{SessionID: "named-session"},
+		{SessionID: "unresolved-session"},
+	}
+	applyRecordedTokenUsageTitles(sessions, map[string]string{"named-session": "Investigate token usage"})
+	if sessions[0].Title != "Investigate token usage" {
+		t.Fatalf("resolved title = %q, want Codex session title", sessions[0].Title)
+	}
+	if sessions[1].Title != "" || sessions[1].SessionID != "unresolved-session" {
+		t.Fatalf("unresolved session = %+v, want ID fallback without title", sessions[1])
+	}
+}
