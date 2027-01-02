@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { Activity, Bot, Box, Boxes, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, Sparkles, SquareKanban, X } from 'lucide-react'
+import { Activity, Bot, Box, Boxes, CalendarClock, Check, ChevronDown, Cpu, GitBranch, HardDrive, MemoryStick, MessageSquareText, Sparkles, SquareKanban, X } from 'lucide-react'
 import { api, CodexActiveSession, Meta, Project, ProjectStatsMetric, Stats, StatsCodexLimitWindow, StatsCodexUsage } from '../api/client'
 import { clearProject, dirName, encodePath, getProject, projectUrlFor, setProject } from '../utils/routes'
 import type { HerdrAgent, HerdrOverview, ProjectGitStatus } from '../api/client'
@@ -846,6 +846,14 @@ export function AppSidebar({ meta, project, herdr, gitStatus, codexSessionStatus
               </NavLink>
             </SidebarMenuButton>
             {!collapsed && <SidebarStatsSummary {...sidebarStats} />}
+          </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton asChild tooltip="Agent cron" isActive={pathname === '/agent-crons'}>
+              <NavLink to="/agent-crons" end onClick={handleNav}>
+                <CalendarClock />
+                <span>Agent cron</span>
+              </NavLink>
+            </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
 

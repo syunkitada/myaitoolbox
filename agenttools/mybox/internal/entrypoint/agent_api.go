@@ -56,9 +56,113 @@ func (s *Server) registerAgentRoutes(e *echo.Echo) {
 	e.POST(prefix+"/api/agent/sessions/:id/stop", s.agentStop)
 	e.DELETE(prefix+"/api/agent/sessions/:id", s.agentDelete)
 	e.GET(prefix+"/api/agent/crons", s.agentCronList)
+	e.GET(prefix+"/api/agent/crons/all", s.agentCronListAll)
+	e.GET(prefix+"/api/agent/crons/detail", s.agentCronDetailAll)
 	e.POST(prefix+"/api/agent/crons", s.agentCronCreate)
 	e.GET(prefix+"/api/agent/crons/runs", s.agentCronRuns)
 	e.DELETE(prefix+"/api/agent/crons/:name", s.agentCronDelete)
+}
+
+type projectAgentCronSummary struct {
+	Project string `json:"project"`
+	agentCronSummary
+}
+
+type projectAgentCronDetail struct {
+	Project string          `json:"project"`
+	Prompt  string          `json:"prompt"`
+	Runs    []agentcron.Run `json:"runs"`
+}
+
+func (s *Server) agentCronDetailAll(c echo.Context) error {
+	projectName := c.QueryParam("project")
+	name := c.QueryParam("name")
+	if projectName == "" || name == "" {
+		writeError(c.Response(), &httpError{status: http.StatusBadRequest, err: errors.New("project and name are required")})
+		return nil
+	}
+	projects, err := s.projects.List(c.Request().Context())
+	if err != nil {
+		writeError(c.Response(), err)
+		return nil
+	}
+	for _, project := range projects {
+		if project.Name != projectName {
+			continue
+		}
+		store := agentcron.NewStore(project.Path, project.Name)
+		definitions, err := store.List(c.Request().Context())
+		if err != nil {
+			writeError(c.Response(), err)
+			return nil
+		}
+		for _, def := range definitions {
+			if def.Name != name {
+				continue
+			}
+			runs, err := store.ListRuns(c.Request().Context(), name, 20)
+			if err != nil {
+				writeError(c.Response(), err)
+				return nil
+			}
+			if runs == nil {
+				runs = []agentcron.Run{}
+			}
+			writeJSONResponse(c.Response(), http.StatusOK, projectAgentCronDetail{Project: project.Name, Prompt: def.Prompt, Runs: runs})
+			return nil
+		}
+		writeError(c.Response(), &httpError{status: http.StatusNotFound, err: agentcron.ErrNotFound})
+		return nil
+	}
+	writeError(c.Response(), &httpError{status: http.StatusNotFound, err: errors.New("project not found")})
+	return nil
+}
+
+func (s *Server) agentCronListAll(c echo.Context) error {
+	projects, err := s.projects.List(c.Request().Context())
+	if err != nil {
+		writeError(c.Response(), err)
+		return nil
+	}
+	cfg, err := config.NewStore().Load(c.Request().Context())
+	if err != nil {
+		writeError(c.Response(), err)
+		return nil
+	}
+	items := make([]projectAgentCronSummary, 0)
+	errorsByProject := make(map[string]string)
+	for _, project := range projects {
+		store := agentcron.NewStore(project.Path, project.Name)
+		definitions, listErr := store.List(c.Request().Context())
+		if listErr != nil {
+			errorsByProject[project.Name] = listErr.Error()
+			continue
+		}
+		for _, def := range definitions {
+			next, nextErr := agentcron.NextRunAt(def, time.Now())
+			if nextErr != nil {
+				errorsByProject[project.Name] = nextErr.Error()
+				continue
+			}
+			runs, runsErr := store.ListRuns(c.Request().Context(), def.Name, 1)
+			if runsErr != nil {
+				errorsByProject[project.Name] = runsErr.Error()
+				continue
+			}
+			item := projectAgentCronSummary{Project: project.Name, agentCronSummary: agentCronSummary{Name: def.Name, Expression: def.Expression, Timezone: def.Timezone, NextRunAt: next}}
+			if len(runs) > 0 {
+				last := runs[0].FinishedAt
+				if last == nil {
+					last = &runs[0].StartedAt
+				}
+				status := runs[0].Status
+				item.LastRunAt, item.LastStatus = last, &status
+			}
+			items = append(items, item)
+		}
+	}
+	writeJSONResponse(c.Response(), http.StatusOK, map[string]any{"enabled": cfg.AgentCronEnabled, "crons": items, "project_errors": errorsByProject, "fetched_at": time.Now().UTC()})
+	return nil
 }
 
 func (s *Server) agentStart(c echo.Context) error {

@@ -36,6 +36,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default:
 const KanbanBoard = lazy(() => import('./pages/KanbanBoard').then((m) => ({ default: m.KanbanBoard })))
 const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })))
+const AgentCronsPage = lazy(() => import('./pages/AgentCronsPage').then((m) => ({ default: m.AgentCronsPage })))
 const GitPage = lazy(() => import('./pages/GitPage').then((m) => ({ default: m.GitPage })))
 const CodexDiagnosticsPage = lazy(() => import('./pages/CodexDiagnosticsPage').then((m) => ({ default: m.CodexDiagnosticsPage })))
 const WebBrowserPage = lazy(() => import('./pages/WebBrowserPage').then((m) => ({ default: m.WebBrowserPage })))
@@ -351,6 +352,7 @@ export default function App() {
               <Routes>
               <Route path="/projects" element={<ProjectsPage onChanged={refreshMeta} />} />
               <Route path="/stats" element={<StatsPage />} />
+              <Route path="/agent-crons" element={<AgentCronsPage />} />
               {project ? (
                 <>
                   <Route

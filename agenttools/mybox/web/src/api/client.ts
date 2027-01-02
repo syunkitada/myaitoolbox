@@ -655,6 +655,42 @@ export interface ProjectStats {
   markdown: string
 }
 
+export interface AgentCronSummary {
+  name: string
+  cron: string
+  timezone: string
+  next_run_at: string
+  last_run_at?: string | null
+  last_status?: string | null
+}
+
+export interface ProjectAgentCron extends AgentCronSummary {
+  project: string
+}
+
+export interface AgentCronDetail {
+  project: string
+  prompt: string
+  runs: AgentCronRun[]
+}
+
+export interface AgentCronCrossProjectList {
+  enabled: boolean
+  crons: ProjectAgentCron[]
+  project_errors: Record<string, string>
+  fetched_at: string
+}
+
+export interface AgentCronRun {
+  run_id: string
+  name: string
+  scheduled_at: string
+  status: string
+  started_at: string
+  finished_at?: string | null
+  failure_reason?: string | null
+}
+
 export class ApiError extends Error {
   status: number
 
@@ -711,6 +747,8 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 }
 
 export const api = {
+  getAllAgentCrons: () => request<AgentCronCrossProjectList>('GET', '/api/agent/crons/all', undefined, ''),
+  getAgentCronDetail: (project: string, name: string) => request<AgentCronDetail>('GET', `/api/agent/crons/detail?project=${encodeURIComponent(project)}&name=${encodeURIComponent(name)}`, undefined, ''),
   getMeta: () => request<Meta>('GET', '/api/meta'),
 
   listProjects: () => request<Project[]>('GET', '/api/projects'),

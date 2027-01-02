@@ -1194,6 +1194,43 @@ paths:
           description: session has no active turn
         "504":
           description: stop confirmation timed out
+  /api/agent/crons/all:
+    get:
+      operationId: listAllAgentCrons
+      summary: List scheduled Codex sessions across all projects
+      responses:
+        "200":
+          description: cron definitions, global enabled state, and per-project errors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCronCrossProjectList"
+  /api/agent/crons/detail:
+    get:
+      operationId: getAgentCronDetailAcrossProjects
+      summary: Get one cron prompt and recent runs
+      parameters:
+        - name: project
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: name
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: cron prompt and recent run history
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCronCrossProjectDetail"
+        "400":
+          description: project or name is missing
+        "404":
+          description: project or cron not found
   /api/agent/crons:
     get:
       operationId: listAgentCrons
@@ -2401,6 +2438,43 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AgentCronSummary"
+    ProjectAgentCronSummary:
+      allOf:
+        - $ref: "#/components/schemas/AgentCronSummary"
+        - type: object
+          required: [project]
+          properties:
+            project:
+              type: string
+    AgentCronCrossProjectList:
+      type: object
+      required: [enabled, crons, project_errors, fetched_at]
+      properties:
+        enabled:
+          type: boolean
+        crons:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectAgentCronSummary"
+        project_errors:
+          type: object
+          additionalProperties:
+            type: string
+        fetched_at:
+          type: string
+          format: date-time
+    AgentCronCrossProjectDetail:
+      type: object
+      required: [project, prompt, runs]
+      properties:
+        project:
+          type: string
+        prompt:
+          type: string
+        runs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCronRun"
     AgentCronRun:
       type: object
       required: [run_id, name, scheduled_at, status, session_id, started_at, finished_at, failure_reason]
