@@ -77,7 +77,7 @@ function turnMessages(history: CodexThreadHistory): HistoryMessage[] {
   })
 }
 
-export function CronSessionHistoryDialog({ project, threadId, onClose }: { project: string; threadId: string; onClose: () => void }) {
+export function CronSessionHistoryDialog({ project, cronName, threadId, startedAt, timezone, onClose }: { project: string; cronName: string; threadId: string; startedAt: string; timezone: string; onClose: () => void }) {
   const [history, setHistory] = useState<CodexThreadHistory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -115,7 +115,7 @@ export function CronSessionHistoryDialog({ project, threadId, onClose }: { proje
       <Dialog.Overlay className="fixed inset-0 z-[70] bg-black/40" />
       <Dialog.Content className="fixed top-1/2 left-1/2 z-[70] flex max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border bg-background shadow-xl" aria-describedby="cron-history-description">
         <header className="flex items-center justify-between border-b px-4 py-3">
-          <div><Dialog.Title className="font-semibold">実行ログ · {project}</Dialog.Title><Dialog.Description id="cron-history-description" className="text-xs text-muted-foreground">読み取り専用 · archive状態は変更されません</Dialog.Description></div>
+          <div><Dialog.Title className="font-semibold">実行ログ · {cronName}</Dialog.Title><Dialog.Description id="cron-history-description" className="text-xs text-muted-foreground">{project} · {new Date(startedAt).toLocaleString('ja-JP', { timeZone: timezone })}</Dialog.Description><p className="text-xs text-muted-foreground">読み取り専用 · archive状態は変更されません</p></div>
           <Button variant="ghost" size="icon" aria-label="閉じる" onClick={onClose}><X className="size-4" /></Button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
