@@ -1,6 +1,6 @@
 # `internal/infrastructure/automation/`
 
-プロジェクト直下の `_task_triggers/` を読み込み、cron・ファイル作成イベント・manual実行をmyboxのタスク実行へ渡すファイルベース実装です。実行台帳とプロジェクトロックは、プロジェクト外のmybox設定ディレクトリに保存します。
+旧 `_task_triggers/` automationの定義・実行台帳実装です。`mybox automation` CLIとtask trigger APIは廃止され、この実装は新しい `agent cron` から呼び出しません。既存の定義や履歴ファイルは削除せず、Codex cronへ自動移行しません。
 
 ## Index
 

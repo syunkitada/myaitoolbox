@@ -7,7 +7,9 @@
 | パス | 役割 |
 | --- | --- |
 | [`api/README.md`](./api/README.md) | `openapi.yaml` から生成されたAPI型・サーバーコード。 |
-| [`automation.go`](./automation.go) | 自動タスクトリガーのCLI、manual実行、デーモン、Herdrディスパッチ接続。 |
+| [`agent_api.go`](./agent_api.go) | CLI向けのCodexセッション操作・保留要求応答・cron管理API。 |
+| [`agent_cli.go`](./agent_cli.go) | `mybox agent` のセッション・cron管理コマンドとJSON APIクライアント。 |
+| [`agent_cron_scheduler.go`](./agent_cron_scheduler.go) | プロジェクト設定と共通state lockを使うCodex cron worker。 |
 | [`browser_audit.go`](./browser_audit.go) | 内部ブラウザの秘匿値を含まない監査ログのプロジェクトスコープ付き検索API。 |
 | [`browser.go`](./browser.go) | Playwright browser workerの起動、プロジェクト単位セッション、worker同時数上限、アイドルタイムアウト、制御権、ユーザー専用のセッション承認モード、戻る・進むを含む操作の監査記録、プロファイル、最新映像フレームの保持とWebSocket再接続時の再送、worker異常終了時のエラー保持と明示的再起動。 |
 | [`bootstrap.go`](./bootstrap.go) | 設定・リポジトリ・ユースケースを組み立てる初期化処理。 |
@@ -34,7 +36,7 @@
 | [`prompt_scheduler_test.go`](./prompt_scheduler_test.go) | 予約ワーカーの送信、未到来、リトライのテスト。 |
 | [`osc.go`](./osc.go) | PTY出力に含まれるOSCシーケンスの処理。 |
 | [`osc_test.go`](./osc_test.go) | OSC処理のテスト。 |
-| [`server.go`](./server.go) | Echo HTTPサーバー、ファイルAPI、taskテンプレート取得、task trigger作成・実行API、WebSocketの登録。 |
+| [`server.go`](./server.go) | Echo HTTPサーバー、ファイル・タスクAPI、WebSocket、Codex agent APIの登録。 |
 | [`server_test.go`](./server_test.go) | HTTP APIとファイル操作のテスト。 |
 | [`stats.go`](./stats.go) | CPU、メモリ、ディスク、ネットワーク、プロセス統計とCodex利用量を含む `GET /api/stats` レスポンスの組み立て。 |
 | [`stats_test.go`](./stats_test.go) | Stats処理のテスト。 |

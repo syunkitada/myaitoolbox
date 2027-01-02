@@ -953,50 +953,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TaskTemplate"
-  /api/task-triggers:
-    post:
-      operationId: createTaskTrigger
-      summary: Create an automatic task trigger
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CreateTaskTriggerRequest"
-      responses:
-        "201":
-          description: created task trigger
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TaskTrigger"
-        "400":
-          description: invalid trigger definition
-        "409":
-          description: trigger already exists
-  /api/task-triggers/{id}/run:
-    post:
-      operationId: runTaskTrigger
-      summary: Run a task trigger immediately
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          description: trigger run
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TaskTriggerRun"
-        "400":
-          description: invalid or disabled trigger
-        "404":
-          description: trigger not found
-        "409":
-          description: automation is busy or the generated task name already exists
   /api/tasks/{id}:
     get:
       operationId: getTask
@@ -1065,6 +1021,263 @@ paths:
       responses:
         "204":
           description: archived
+  /api/agent/start:
+    post:
+      operationId: startAgentSession
+      summary: Start a new Codex session with a prompt
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentStartRequest"
+      responses:
+        "201":
+          description: started session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSession"
+        "400":
+          description: prompt is empty or too large
+  /api/agent/sessions:
+    get:
+      operationId: listAgentSessions
+      summary: List Codex sessions for the selected project
+      parameters:
+        - name: session
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: session summaries, or one summary when session is provided
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionList"
+        "400":
+          description: limit is outside the supported range
+  /api/agent/sessions/{id}:
+    get:
+      operationId: readAgentSession
+      summary: Read Codex conversation history and pending requests
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: conversation page and details needed to answer pending requests
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentSessionRead"
+        "404":
+          description: session is not in the selected project
+        "400":
+          description: turn limit is outside the supported range
+    delete:
+      operationId: deleteAgentSession
+      summary: Delete a Codex session and its descendants
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: deleted session IDs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDeleteResponse"
+        "404":
+          description: session is not in the selected project
+        "409":
+          description: one of the sessions is active and must be stopped first
+  /api/agent/sessions/{id}/send:
+    post:
+      operationId: sendAgentSessionText
+      summary: Send text to an existing Codex session
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentTextRequest"
+      responses:
+        "200":
+          description: text accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentActionResponse"
+        "409":
+          description: session has a pending request that must be answered first
+        "400":
+          description: text is empty or too large
+  /api/agent/sessions/{id}/respond:
+    post:
+      operationId: respondToAgentSessionRequest
+      summary: Answer a pending Codex approval or input request
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentRespondRequest"
+      responses:
+        "200":
+          description: response sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentRespondResponse"
+        "409":
+          description: request ID is stale or the response is invalid
+        "400":
+          description: request ID is missing
+  /api/agent/sessions/{id}/stop:
+    post:
+      operationId: stopAgentSession
+      summary: Interrupt the active Codex turn and wait for its terminal status
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: stopped session status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentActionResponse"
+        "409":
+          description: session has no active turn
+        "504":
+          description: stop confirmation timed out
+  /api/agent/crons:
+    get:
+      operationId: listAgentCrons
+      summary: List scheduled Codex sessions for the selected project
+      responses:
+        "200":
+          description: cron definitions and global enabled state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCronList"
+    post:
+      operationId: createAgentCron
+      summary: Create a scheduled Codex session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentCronCreateRequest"
+      responses:
+        "201":
+          description: created cron definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCronCreateResponse"
+        "400":
+          description: invalid cron definition
+        "409":
+          description: cron name already exists
+  /api/agent/crons/runs:
+    get:
+      operationId: listAgentCronRuns
+      summary: List scheduled Codex session run history
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+      responses:
+        "200":
+          description: run history sorted by scheduled time, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentCronRun"
+        "400":
+          description: name or limit is invalid
+  /api/agent/crons/{name}:
+    delete:
+      operationId: deleteAgentCron
+      summary: Delete a scheduled Codex session definition
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: cron definition deleted; run history is retained
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok:
+                    type: boolean
+        "404":
+          description: cron definition not found
+        "400":
+          description: cron name is invalid
   /api/graph:
     get:
       operationId: getGraph
@@ -2004,92 +2217,222 @@ components:
           type: array
           items:
             type: string
-    CreateTaskTriggerRequest:
+    AgentStartRequest:
       type: object
-      required: [id, task, trigger]
+      required: [prompt]
       properties:
-        id:
+        prompt:
           type: string
-          maxLength: 53
-          description: Must be short enough that generated task directory IDs stay within 80 characters.
-        task:
-          $ref: "#/components/schemas/TaskTriggerTask"
-        trigger:
-          $ref: "#/components/schemas/TaskTriggerCondition"
-    TaskTriggerTask:
+          minLength: 1
+          maxLength: 10485760
+    AgentSession:
       type: object
-      required: [name, agent_kind]
+      required: [session_id, title, status, updated_at]
+      properties:
+        session_id:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          description: Normalized Codex session status.
+        updated_at:
+          type: integer
+          format: int64
+    AgentActionResponse:
+      type: object
+      required: [session_id, status]
+      properties:
+        session_id:
+          type: string
+        status:
+          type: string
+    AgentRespondResponse:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+    AgentSessionList:
+      oneOf:
+        - $ref: "#/components/schemas/AgentSession"
+        - type: object
+          required: [sessions, truncated]
+          properties:
+            sessions:
+              type: array
+              items:
+                $ref: "#/components/schemas/AgentSession"
+            truncated:
+              type: boolean
+    AgentSessionRead:
+      type: object
+      required: [session, turns, next_cursor, pending_requests]
+      properties:
+        session:
+          $ref: "#/components/schemas/AgentSession"
+        turns:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        next_cursor:
+          type: string
+          nullable: true
+        pending_requests:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentPendingRequest"
+    AgentPendingRequest:
+      type: object
+      required: [request_id, type, method, params, resolving]
+      properties:
+        request_id:
+          type: string
+        type:
+          type: string
+          enum: [approval, input]
+        method:
+          type: string
+        params:
+          type: object
+          additionalProperties: true
+        allowed_decisions:
+          type: array
+          items:
+            type: string
+        questions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        resolving:
+          type: boolean
+    AgentTextRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 10485760
+    AgentRespondRequest:
+      type: object
+      required: [request_id]
+      properties:
+        request_id:
+          type: string
+        decision:
+          type: string
+          description: Required for approval requests and must be one of allowed_decisions.
+        answers:
+          type: object
+          additionalProperties: true
+          description: Required for user input requests; format is provided in the pending request questions.
+    AgentDeleteResponse:
+      type: object
+      required: [ok, deleted_session_ids]
+      properties:
+        ok:
+          type: boolean
+        deleted_session_ids:
+          type: array
+          items:
+            type: string
+    AgentCronCreateRequest:
+      type: object
+      required: [name, cron, prompt]
       properties:
         name:
           type: string
-        agent_kind:
+          minLength: 1
+          maxLength: 80
+          description: Unicode letters or numbers with optional dots, underscores, or hyphens; must begin with a letter or number and be safe as a directory name.
+        cron:
           type: string
+          description: Standard five-field cron expression.
+        timezone:
+          type: string
+          description: IANA timezone; defaults to the system timezone of mybox serve.
         prompt:
           type: string
-          default: "'$task_file_path' を実施してください。"
-        content:
-          type: string
-    TaskTriggerCondition:
+          minLength: 1
+          maxLength: 10485760
+    AgentCronSummary:
       type: object
-      required: [type]
+      required: [name, cron, timezone, next_run_at, last_run_at, last_status]
       properties:
-        type:
+        name:
           type: string
-          enum: [cron, file_created, manual]
         cron:
           type: string
         timezone:
           type: string
-        path:
+        next_run_at:
           type: string
-        pattern:
+          format: date-time
+        last_run_at:
           type: string
-    TaskTemplate:
+          format: date-time
+          nullable: true
+        last_status:
+          type: string
+          nullable: true
+    AgentCronCreateResponse:
       type: object
-      required: [content]
+      required: [name, cron, timezone, next_run_at]
       properties:
-        content:
+        name:
           type: string
-    TaskTrigger:
+        cron:
+          type: string
+        timezone:
+          type: string
+        next_run_at:
+          type: string
+          format: date-time
+    AgentCronList:
       type: object
-      required: [id, type, directory, task_path]
+      required: [enabled, crons]
       properties:
-        id:
-          type: string
-        type:
-          type: string
-          enum: [cron, file_created, manual]
-        directory:
-          type: string
-        task_path:
-          type: string
-    TaskTriggerRun:
+        enabled:
+          type: boolean
+        crons:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCronSummary"
+    AgentCronRun:
       type: object
-      required: [id, project, trigger_id, event_id, status, started_at, finished_at]
+      required: [run_id, name, scheduled_at, status, session_id, started_at, finished_at, failure_reason]
       properties:
-        id:
+        run_id:
           type: string
-        project:
+        name:
           type: string
-        trigger_id:
+        scheduled_at:
           type: string
-        event_id:
-          type: string
+          format: date-time
         status:
           type: string
-        task_id:
+          enum: [running, waiting_approval, waiting_input, completed, failed, interrupted, skipped]
+        session_id:
           type: string
-        agent_name:
-          type: string
-        source_path:
-          type: string
+          nullable: true
         started_at:
           type: string
           format: date-time
         finished_at:
           type: string
           format: date-time
-        error_message:
+          nullable: true
+        failure_reason:
+          type: string
+          nullable: true
+    TaskTemplate:
+      type: object
+      required: [content]
+      properties:
+        content:
           type: string
     UpdateTaskRequest:
       type: object

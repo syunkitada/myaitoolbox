@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { LAST_SELECTED_FILE_KEY, encodePath, projectUrl, projectUrlFor, getProject, rememberedFilesUrl } from '../utils/routes'
 import { BrowserPage } from './BrowserPage'
-import { api, Favorite, HerdrOverview, Task, TaskTrigger } from '../api/client'
+import { api, Favorite, HerdrOverview, Task } from '../api/client'
 import { NewTaskDialog } from '../components/NewTaskDialog'
 import { useDialogs } from '../components/AppDialogs'
 import { subscribeNavActions } from '../lib/nav-actions'
@@ -86,10 +86,6 @@ export function Dashboard({
   const onTaskCreated = (task: Task) =>
 		navigate(projectUrl(`/dashboard/files/_tasks/${encodePath(task.id)}/task.md`))
 
-  const onTriggerCreated = useCallback((trigger: TaskTrigger) => {
-    setRevealPath(trigger.task_path)
-  }, [])
-
   const onRevealPathHandled = useCallback((path: string) => {
     setRevealPath((current) => (current === path ? undefined : current))
   }, [])
@@ -130,7 +126,6 @@ export function Dashboard({
         open={taskDialog}
         onOpenChange={setTaskDialog}
         onCreated={onTaskCreated}
-        onTriggerCreated={onTriggerCreated}
         onError={(message) => void alert(message)}
       />
     </>

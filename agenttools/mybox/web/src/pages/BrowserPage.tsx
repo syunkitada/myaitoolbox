@@ -1,7 +1,7 @@
 import { ReactNode, MouseEvent as ReactMouseEvent, RefObject, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import { useBlocker, useLocation, useParams } from 'react-router-dom'
-import { ApiError, Favorite, FileEntry, FileSearchResult, GitDetail, GitFile, HerdrOverview, Project, TaskStatus, TaskTriggerRun, api, normalizeTaskStatus, TASK_STATUS_OPTIONS } from '../api/client'
+import { ApiError, Favorite, FileEntry, FileSearchResult, GitDetail, GitFile, HerdrOverview, Project, TaskStatus, api, normalizeTaskStatus, TASK_STATUS_OPTIONS } from '../api/client'
 import { SearchBar } from '../components/SearchBar'
 import { FileTabs } from '../components/FileTabs'
 import { GraphWorkspace } from '../components/GraphView/GraphWorkspace'
@@ -32,7 +32,6 @@ import { codexSessionIdFromTaskMetadata } from '../utils/task-codex-metadata'
 import type { LinkPathItem } from '../utils/markdown-link-completions'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useDialogs } from '../components/AppDialogs'
-import { useEscapeKey } from '../hooks/use-escape-key'
 import { useFileExecution } from '../state/fileExecution'
 import { loadExplorerExpandedPaths, loadGraphMode, saveExplorerExpandedPaths, saveGraphMode } from '../state/graphViewState'
 import { filesUrl, getProject, htmlPreviewUrl, rawFileUrl } from '../utils/routes'
@@ -118,12 +117,6 @@ function handleAuxClick(e: ReactMouseEvent, path: string) {
   if (e.button !== 1) return
   e.preventDefault()
   openFileInNewTab(path)
-}
-
-function taskTriggerIDFromDirectory(path: string): string | null {
-  const parts = path.split('/')
-  if (parts.length !== 2 || parts[0] !== '_task_triggers' || !parts[1]) return null
-  return parts[1]
 }
 
 function taskIDFromPath(path: string): string | null {
@@ -456,7 +449,6 @@ export function Explorer({ entries, selected, onSelect, onOpenProject, title, gi
   const updateExpandedPaths = onExpandedPathsChange ?? setInternalExpandedPaths
   const [dragOverDir, setDragOverDir] = useState<string | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; path: string; kind: 'file' | 'dir'; executable?: boolean } | null>(null)
-  const [triggerRunState, setTriggerRunState] = useState<{ path: string; running: boolean; result?: TaskTriggerRun; error?: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
   const ctxRef = useRef<HTMLDivElement | null>(null)
@@ -709,27 +701,6 @@ export function Explorer({ entries, selected, onSelect, onOpenProject, title, gi
     const path = ctxMenu.path
     setCtxMenu(null)
     startFileExecution(path)
-  }
-
-  const runTriggerEntry = () => {
-    if (!ctxMenu || ctxMenu.kind !== 'dir') return
-    const triggerID = taskTriggerIDFromDirectory(ctxMenu.path)
-    if (!triggerID) return
-    const path = ctxMenu.path
-    setCtxMenu(null)
-    setTriggerRunState({ path, running: true })
-    void api
-      .runTaskTrigger(triggerID)
-      .then((result) => {
-        setTriggerRunState({ path, running: false, result })
-        const taskPath = result.task_id?.trim() ? `_tasks/${result.task_id}/task.md` : undefined
-        void Promise.resolve(onChanged?.(taskPath))
-          .then(() => {
-            if (taskPath) onSelect(taskPath)
-          })
-          .catch((e) => onError?.(errorMessage(e)))
-      })
-      .catch((e) => setTriggerRunState({ path, running: false, error: errorMessage(e) }))
   }
 
   const duplicateEntry = async () => {
@@ -1312,17 +1283,6 @@ export function Explorer({ entries, selected, onSelect, onOpenProject, title, gi
                 <GitBranch className="size-3.5" />
                 Open Git
               </button>
-              {taskTriggerIDFromDirectory(ctxMenu.path) && (
-                <button
-                  role="menuitem"
-                  className="file-action-item"
-                  onClick={runTriggerEntry}
-                  data-testid="task-trigger-run"
-                >
-                  <Terminal className="size-3.5" />
-                  Run trigger
-                </button>
-              )}
               <div className="my-1 h-px bg-border" />
             </>
           )}
@@ -1379,91 +1339,6 @@ export function Explorer({ entries, selected, onSelect, onOpenProject, title, gi
           {notice}
         </div>
       )}
-      {triggerRunState && (
-        <TaskTriggerRunResultModal
-          path={triggerRunState.path}
-          running={triggerRunState.running}
-          result={triggerRunState.result}
-          error={triggerRunState.error}
-          onClose={() => setTriggerRunState(null)}
-        />
-      )}
-    </div>
-  )
-}
-
-function TaskTriggerRunResultModal({
-  path,
-  running,
-  result,
-  error,
-  onClose,
-}: {
-  path: string
-  running: boolean
-  result?: TaskTriggerRun
-  error?: string
-  onClose: () => void
-}) {
-  useEscapeKey(onClose)
-
-  return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Run trigger ${path}`}
-    >
-      <div
-        className="flex w-full max-w-lg flex-col rounded-lg border bg-card shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Terminal className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="truncate text-sm font-semibold">{path}</span>
-          </div>
-          <button
-            className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={onClose}
-            aria-label="Close trigger result"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
-        <div className="p-4">
-          {running ? (
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-              Running trigger…
-            </div>
-          ) : error ? (
-            <div className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
-              {error}
-            </div>
-          ) : result ? (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              <dt className="text-muted-foreground">Status</dt>
-              <dd className="font-medium">{result.status}</dd>
-              <dt className="text-muted-foreground">Run ID</dt>
-              <dd className="break-all font-mono text-xs">{result.id}</dd>
-              {result.task_id && (
-                <>
-                  <dt className="text-muted-foreground">Task ID</dt>
-                  <dd className="break-all font-mono text-xs">{result.task_id}</dd>
-                </>
-              )}
-              {result.agent_name && (
-                <>
-                  <dt className="text-muted-foreground">Agent</dt>
-                  <dd>{result.agent_name}</dd>
-                </>
-              )}
-            </dl>
-          ) : null}
-        </div>
-      </div>
     </div>
   )
 }

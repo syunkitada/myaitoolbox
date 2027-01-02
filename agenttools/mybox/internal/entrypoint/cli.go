@@ -38,7 +38,7 @@ func NewRootCommand() *cobra.Command {
 	root.AddCommand(newVersionCommand())
 	root.AddCommand(newProjectCommand())
 	root.AddCommand(newTaskCommand(&project))
-	root.AddCommand(newAutomationCommand(&project))
+	root.AddCommand(newAgentCommand(&project))
 	root.AddCommand(newFilesCommand(&project))
 	root.AddCommand(newServeCommand())
 	return root
@@ -226,35 +226,6 @@ func newTaskCreateCommand(project *string) *cobra.Command {
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output as JSON")
 	_ = cmd.MarkFlagRequired("name")
 	return cmd
-}
-
-// startTaskAgent runs the herdr orchestration for a freshly created task: start
-// the agent bound to the task's directory (kind) and, when prompt is non-empty, render
-// and submit the prompt. It reuses the server-side file-agent logic via a
-// lightweight Server whose herdr runner talks to the herdr CLI directly
-// (mirroring the StartTaskAgent API endpoint). It returns the submitted prompt
-// ("" when none) and the agent name.
-func startTaskAgent(ctx context.Context, app *App, task *domain.Task, kind string, prompt string) (string, string, error) {
-	srv := &Server{herdrRun: defaultHerdrRun}
-	relPath := app.Tasks.RelativePathFor(task)
-	agent, err := srv.startHerdrFileAgent(ctx, app, relPath, kind)
-	if err != nil {
-		return "", "", err
-	}
-	sent := ""
-	if strings.TrimSpace(prompt) != "" {
-		text, err := app.Tasks.RenderPrompt(ctx, prompt, task)
-		if err != nil {
-			return "", "", err
-		}
-		if strings.TrimSpace(text) != "" {
-			if _, err := srv.runHerdr(ctx, "agent", "prompt", agent.Name, text); err != nil {
-				return "", "", err
-			}
-			sent = text
-		}
-	}
-	return sent, agent.Name, nil
 }
 
 func newTaskEditCommand(project *string) *cobra.Command {
@@ -577,6 +548,7 @@ func newServeCommand() *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			server.StartPromptScheduler(ctx)
+			server.StartAgentCronScheduler(ctx)
 			go func() {
 				<-ctx.Done()
 				shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

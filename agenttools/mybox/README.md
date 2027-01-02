@@ -28,7 +28,7 @@ CLI と Web UI の両方から操作でき、タスクは Markdown ファイル�
 
 ## 概要
 
-`mybox`はローカルの複数プロジェクトを、タスク、ファイル、Git、AIエージェント、ターミナルで管理するワークスペースツールです。CLIとWeb UIを備え、タスクや設定をファイルとして保存します。
+`mybox`はローカルの複数プロジェクトを、タスク、ファイル、Git、AIエージェント、ターミナルで管理するワークスペースツールです。CLIとWeb UIを備え、タスクや設定をファイルとして保存します。Codexセッションは `mybox agent` CLIから操作でき、プロジェクト内のcron定義で定期起動できます。
 
 - [利用ガイド](./docs/user-guide.md) — 主な機能、CLI/Web UIの使い方、設定とデータ構造。
 - [ドキュメント一覧](./docs/README.md) — Markdown、アーキテクチャ、内部ブラウザ、MCPの仕様。
@@ -57,6 +57,16 @@ mybox serve
 ```
 
 `mybox task list` は、`~/workspaces` に登録されたプロジェクトを既定で表示します。別のプロジェクトを表示する場合は `--project` を指定します。
+
+CodexセッションをCLIから操作するには、`mybox serve` を起動した状態で次のコマンドを使います。
+
+```bash
+mybox --project myproject agent start --prompt-file prompt.md
+mybox --project myproject agent list
+mybox --project myproject agent cron create --name daily --prompt-file prompt.md --cron "0 9 * * 1-5"
+```
+
+cronのtimezoneと共通有効設定、状態・履歴の保存先は[利用ガイド](./docs/user-guide.md#codex-agent-cli)を参照してください。
 
 ## 開発
 

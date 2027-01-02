@@ -6,6 +6,8 @@ type Project struct {
 }
 
 type Config struct {
-	Projects       []Project
-	DefaultProject string
+	Projects            []Project
+	DefaultProject      string
+	AgentCronEnabled    bool
+	AgentCronEnabledSet bool
 }

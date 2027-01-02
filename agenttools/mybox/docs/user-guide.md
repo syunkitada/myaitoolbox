@@ -10,9 +10,10 @@ Markdownプレビュー、システム構成、内部ブラウザ、MCP連携の
   - CLI: 作成・一覧（アクティブタスクのみ。フィルタ / JSON 出力）・表示・編集・フィールド更新・アーカイブ
   - Web UI: GTD ボード（To do / In progress / Waiting / Done）。Waiting列は依頼者待ち・依存待ち・レビュー待ちに分かれ、ドラッグ＆ドロップで各ステータスを変更
   - 同じプロジェクト内では、アクティブ・アーカイブ済みを含めてタスクディレクトリ名を一意に管理
-- **自動タスク実行** — `_task_triggers/<id>/trigger.yaml` と `task.md` で定義したcron・ファイル作成・manualトリガーから、`_tasks/` に実行タスクを生成。Trigger IDは生成されるタスクディレクトリ名が80文字以内に収まる長さに制限
-  - CLI: `automation validate`、`list`、`run-once`、`daemon`、`runs`
-  - Web UI: 新規タスクモーダルからtriggerを作成し、triggerディレクトリの右クリックから即時実行
+- **Codex agent CLIとcron** — CLIからCodexセッションを起動・確認・操作し、プロジェクトごとのcron定義で定期的に新規セッションを起動
+  - セッション操作は `start`、`list`、`read`、`send`、`respond`、`stop`、`delete`
+  - 定期実行は `agent cron create/list/runs/delete`、機能全体の切り替えは `agent cron enable/disable`
+  - 旧 `mybox automation` と `_task_triggers` のtask起動は廃止。既存定義・履歴は削除せず、自動移行もしない
 - **ファイル管理** — プロジェクトルート起点で任意のファイル / ディレクトリを操作。実行権限のあるファイルはFilesタブから実行でき、標準出力と標準エラーを実行中から逐次確認できます
   - CLI: 一覧・表示・作成（ファイル / ディレクトリ）・編集・移動・コピー・リネーム・削除
   - Web UI: Files タブ（ツリー・ファイルタブ・Monaco エディタ・Markdown プレビュー・Mermaidのモーダル拡大表示（スクロールで拡大・縮小、ドラッグで移動）・Vega-Lite・アウトライン・Markdownの `?plain=1` ソース表示・Markdown以外のテキストファイルの行番号付き表示・PDFのブラウザ標準ビューア表示（読み取り専用）・テキストとして非対応の形式はプレビューせずダウンロード・DnD・コンテキストメニュー・メインとReferenceの2ペイン表示（メインを切り替えてもReferenceを維持し、同じファイルも表示可能）・ファイルアップロード（1回あたり合計1GiBまで）・実行可能ファイルの実行と標準出力 / 標準エラーの逐次表示（大きな出力は最新部分を保持）、サーバー管理ジョブによるブラウザ再読み込み後も継続する実行、WebSocket切断後の自動再接続、同時実行上限16件、モーダルを閉じても継続する実行状態の右サイドバー表示・再表示・停止・Dismiss・完了済み履歴は直近20件・git 状態表示・変更ファイルの本文とGit差分の左右比較・プロジェクト付きのお気に入りの追加 / 削除ができ、プロジェクトをまたいで開けるモーダル / 最近開いたファイルタブ・タスクのステータス変更 / アーカイブ）。Favoritesボタンの右のGraphアイコンでMarkdownリンク構造図に切り替えられます。フォルダ展開状態を共有し、Graph表示と展開状態はプロジェクトごとに保存します。
@@ -74,65 +75,45 @@ mybox task archive --project proj <task-id>
 
 `mybox task list` は設定の `default_project` に関係なく、パスが `~/workspaces` の登録プロジェクトを既定で表示します。`~/workspaces` が未登録の場合は `mybox project add ~/workspaces` で登録してください。`--project` を指定した場合は指定プロジェクトを表示します。
 
-自動タスク実行を設定する場合は、プロジェクト直下にトリガー定義を作成します。
-
-```text
-_task_triggers/
-└── daily_report/
-    ├── trigger.yaml
-    └── task.md
-```
-
-`trigger.yaml` の例:
-
-```yaml
-version: 1
-enabled: true
-trigger:
-  type: cron
-  cron: "0 9 * * 1-5"
-  timezone: Asia/Tokyo
-task:
-  agent_kind: opencode
-  prompt: do-the-task
-```
-
-手動実行だけのtriggerは、`trigger` を次のように定義します。cronやファイル監視では自動発火せず、CLIまたはWeb UIから実行したときだけタスクを生成します。
-
-```yaml
-trigger:
-  type: manual
-```
-
-作成時にPromptを指定しない場合は、次のデフォルトプロンプトが`trigger.yaml`に保存されます。`$task_file_path`は実行時に生成されたタスクのパスへ展開されます。
-
-```yaml
-task:
-  prompt: "'$task_file_path' を実施してください。"
-```
-
-確認と手動実行は次のコマンドで行います。
-
-```bash
-mybox automation validate
-mybox automation list
-mybox automation run-once
-mybox automation run-once --id manual_report
-mybox automation daemon
-mybox automation runs
-```
-
-ファイル作成トリガーでは、`trigger.yaml` の `type` を `file_created`、`path` を `incoming` に設定し、`_task_triggers/<id>/incoming/` に対象ファイルを配置します。生成されたタスクは既存の `_tasks/` に保存されます。
-
-Web UIでは `_task_triggers/<id>` ディレクトリを右クリックして `Run trigger` を選択すると、trigger typeに関係なく1回実行できます。
-
-通常タスクの作成ではAgentは起動しません。新しいAgentはプロジェクト共通のAgentサイドバーから起動できます。親タスクフォルダの`metadata.json`に`agent_kind: "codex"`と`session_id`が記録されている場合は、Filesでタスクフォルダ内のファイルを開き、「Open Codex chat」ボタンから既存会話を開けます。myboxに登録されたプロジェクトを現在のプロジェクトから検索し、会話の作業ディレクトリが現在のプロジェクト配下なら現在のプロジェクトで開きます。現在のプロジェクトに会話がない場合は、会話が見つかったプロジェクトへ切り替えてCodexサイドバーに表示します。
+通常のtask作成ではAgentは起動しません。既存の `_task_triggers/` 定義とautomation履歴は残りますが、myboxからタスクを起動しません。定期実行はCodex専用の `agent cron` で作成し直してください。
 
 ```bash
 mybox task create --name "Plan the release"
 ```
 
-Agent起動後の操作やプロンプト送信はプロジェクト共通のAgentサイドバーから行えます。`task_trigger`では自動実行に必要な`agent_kind`と`prompt`を引き続き設定できます。
+親タスクフォルダの `metadata.json` に `agent_kind: "codex"` と `session_id` が記録されている場合は、Filesから既存会話を開けます。会話の作業ディレクトリが現在のプロジェクト配下であれば現在のプロジェクトで開き、見つからない場合は会話を持つ登録済みプロジェクトへ切り替えます。
+
+### Codex agent CLI
+
+`mybox serve` を起動している間、CLIからCodexセッションを一回のJSON要求で操作できます。既定の接続先は `http://127.0.0.1:8080` です。別のloopback URLを使う場合は `--server-url` または `MYBOX_SERVER_URL` を指定します。
+
+```bash
+mybox serve --no-browser
+mybox --project proj agent start --prompt-file prompt.md
+mybox --project proj agent list
+mybox --project proj agent read <session_id>
+mybox --project proj agent send <session_id> --text "次に進めて"
+mybox --project proj agent respond <session_id> --request-id <request_id> --decision accept
+mybox --project proj agent stop <session_id>
+mybox --project proj agent delete <session_id>
+```
+
+`read` は会話履歴と、承認・質問への応答に必要な保留要求を返します。承認には `--decision`、質問には `--answers-json` を使います。セッション削除では派生セッションも対象になり、実行中や入力待ちのセッションが残る場合は削除できません。
+
+cron定義はプロジェクトの `_agent_crons/<name>/cron.yaml` に保存されます。promptは登録時にファイルから読み込んで定義へ保存します。
+
+```bash
+mybox --project proj agent cron create --name daily-summary --prompt-file prompt.md --cron "0 9 * * 1-5" --timezone Asia/Tokyo
+mybox --project proj agent cron list
+mybox --project proj agent cron runs daily-summary
+mybox --project proj agent cron delete daily-summary
+mybox agent cron disable   # disable all scheduled runs
+mybox agent cron enable    # enable scheduled runs again
+```
+
+`--timezone` を省略すると `mybox serve` を動かしているシステムのtimezoneを使います。cron機能全体は `mybox agent cron enable` / `disable` で切り替えます。設定は `MYBOX_CONFIG` の `agent_cron.enabled` に保存され、未設定時は有効です。同じ設定を使うcron有効な `mybox serve` は一つだけ起動してください。同一ユーザー・マシン・XDG state directory内ではproject name単位のlockで重複を抑止しますが、別ホスト・別ユーザー・別state directoryをまたいだ重複実行は防止しません。
+
+サービス停止中に過ぎた実行時刻は再起動後に実行しません。起動に失敗したrunは自動再試行せず、次回の予定時刻まで待ちます。実行中runは保存したsession IDから状態を照合し、Codex側でsessionを参照できない場合は `failed` として履歴へ残します。
 
 ### ファイル
 
@@ -209,9 +190,9 @@ server {
 #### Web UI の構成
 
 - **グローバル（サイドバー）** — Projects（プロジェクト管理）/ Board（全プロジェクト横断のボード）/ Stats。各プロジェクトにgit状態・Herdr workspace状態・Codexセッション数を表示し、Agents欄にはHerdr Agentと作業中・承認待ちCodexセッションを並べます。Codexセッションをクリックすると対象プロジェクトの会話を右Agentパネルに開けます
-- **Files（プロジェクトタブ）** — エクスプローラー（パスフィルタ / git 状態 / 実行 / DnD / コンテキストメニュー）と、フロントマターと本文を分けて編集できるエディタ、Markdown プレビュー（Mermaidのモーダル拡大表示（スクロールで拡大・縮小し、ドラッグで移動）・Vega-Lite・アウトライン・ローカルファイルリンクの `#L<n>` 行ジャンプ）と `?plain=1` のMarkdownソース表示、Markdown以外のテキストファイルの行番号付き表示、PDFのブラウザ標準ビューアを備えたファイルビューア。ビューア上部には最近開いたファイルのタブが並び、その左端の☆ボタンからプロジェクト名付きのお気に入りをモーダルで開いて、プロジェクトをまたいでファイルへ移動できます。ヘッダーの「New file」メニューからファイルまたはディレクトリを作成できます。`_tasks/<id>/task.md` を開くと、表示モードのステータス選択から即時にステータスを変更でき、ファイル操作メニューから確認付きでタスクをアーカイブできます。実行可能ファイルの実行中はモーダルを閉じても実行と出力収集を継続し、プロジェクト共通の右サイドバーから状態・結果を再表示、停止、Dismissできます。完了済み実行履歴は直近20件を保持します。親タスクフォルダの`metadata.json`にCodex session IDが記録されている場合、タスクフォルダ内のファイルを表示中に「Open Codex chat」ボタンから登録済みプロジェクトの既存会話を探して開けます。現在のプロジェクト配下に会話があれば現在のプロジェクトで開き、なければ会話を持つプロジェクトへ切り替えてCodex右サイドバーに表示します。git 状態は折りたたまれたディレクトリにも配下の変更を集約して表示します。変更があるファイルではGitボタンから本文とGit差分を左右に並べて確認でき、各ペインを独立してスクロールできます。task_triggerの作成後・実行後は、生成されたファイルを再読込してエクスプローラーに表示します。ファイルタブ列のGraphアイコンでMarkdownリンク構造図へ切り替えられ、Filesのフォルダ展開状態を共有します。Graph中はReferenceペインを隠し、Files表示へ戻ると復元します
+- **Files（プロジェクトタブ）** — エクスプローラー（パスフィルタ / git 状態 / 実行 / DnD / コンテキストメニュー）と、フロントマターと本文を分けて編集できるエディタ、Markdown プレビュー（Mermaidのモーダル拡大表示（スクロールで拡大・縮小し、ドラッグで移動）・Vega-Lite・アウトライン・ローカルファイルリンクの `#L<n>` 行ジャンプ）と `?plain=1` のMarkdownソース表示、Markdown以外のテキストファイルの行番号付き表示、PDFのブラウザ標準ビューアを備えたファイルビューア。ビューア上部には最近開いたファイルのタブが並び、その左端の☆ボタンからプロジェクト名付きのお気に入りをモーダルで開いて、プロジェクトをまたいでファイルへ移動できます。ヘッダーの「New file」メニューからファイルまたはディレクトリを作成できます。`_tasks/<id>/task.md` を開くと、表示モードのステータス選択から即時にステータスを変更でき、ファイル操作メニューから確認付きでタスクをアーカイブできます。実行可能ファイルの実行中はモーダルを閉じても実行と出力収集を継続し、プロジェクト共通の右サイドバーから状態・結果を再表示、停止、Dismissできます。完了済み実行履歴は直近20件を保持します。親タスクフォルダの`metadata.json`にCodex session IDが記録されている場合、タスクフォルダ内のファイルを表示中に「Open Codex chat」ボタンから登録済みプロジェクトの既存会話を探して開けます。現在のプロジェクト配下に会話があれば現在のプロジェクトで開き、なければ会話を持つプロジェクトへ切り替えてCodex右サイドバーに表示します。git 状態は折りたたまれたディレクトリにも配下の変更を集約して表示します。変更があるファイルではGitボタンから本文とGit差分を左右に並べて確認でき、各ペインを独立してスクロールできます。旧task triggerの右クリック実行は廃止しました。ファイルタブ列のGraphアイコンでMarkdownリンク構造図へ切り替えられ、Filesのフォルダ展開状態を共有します。Graph中はReferenceペインを隠し、Files表示へ戻ると復元します
 - **Board** — タスクの GTD ボード。To do / In progress / Waiting / Done の4列で表示し、Waiting列内で依頼者待ち・依存待ち・レビュー待ちを区別します。表示中はタスク一覧を5秒ごとに再取得し、タブを再表示したときも更新します。ドラッグ＆ドロップで各ステータスを変更（フロントマターに反映）し、Done列ではカードをまとめてアーカイブできます。アーカイブ時には各タスク内の`tmp/`も削除されることを確認します。紐づいたHerdr agentの稼働ステータスとCodexチャット状態も表示します。Codexチャット状態はカードの`metadata.json`に記録されたsession IDから取得します。session IDはタスクの追加・削除時に加えて30秒ごと・タブ再表示時に再確認し、チャット状態は5秒ごとに更新します
-- **タスク作成** — 新規タスクモーダルから`task`または`task_trigger`を作成。YAMLヘッダーを除く`task.md`本文はテンプレートを初期表示した編集欄で入力でき、`task_trigger`ではcron式または監視ディレクトリを指定できます。スマートフォンではキーボード表示中もモーダルが表示領域に収まり、本文をスクロールしながら作成操作を行えます
+- **タスク作成** — 新規タスクモーダルから通常タスクを作成します。YAMLヘッダーを除く`task.md`本文はテンプレートを初期表示した編集欄で入力できます。旧`_task_triggers/`定義は保持しますが、作成や実行には使いません。スマートフォンではキーボード表示中もモーダルが表示領域に収まり、本文をスクロールしながら作成操作を行えます
 - **Git** — リポジトリ初期化 / ステージ / アンステージ / 破棄 / コミット（staged-only・amend） / ブランチ / fetch / pull / push / ログ / diff。 HTTPS pushで認証が必要な場合は、画面からユーザー名とアクセストークンを入力して再試行できます。資格情報はそのpushだけに使われ、myboxには保存されません。push先が単一のHTTPS URLでない場合や、実行可能なpre-pushまたはreference-transaction hookがある場合は、フォームに入力した資格情報でのpushを拒否します。remoteとの差分から同期済み・Push必要・Pull必要・分岐を表示し、ディレクトリスコープにも対応。選択した変更ファイルのdiffを確認しながら編集・保存できます。Worktreesパネルではworktreeを一覧・作成し、worktreeごとの作業状態をFilesまたはGit画面で開けます。作成したworktreeは独立したmyboxプロジェクトとして登録されるため、Agentサイドバーのエージェントもworktreeごとに分かれます。既存worktreeも「Register & open」から登録できます。Codexチャットの絶対ファイルリンクは、同じGitリポジトリのworktreeを照合してFiles画面で開きます。未登録のworktreeはリンクを開くとmyboxプロジェクトに登録されます。worktree削除時はブランチを残し、未コミット変更がある場合は確認後に限り強制削除します。主worktreeと現在選択中のworktreeは削除できません。見つからないworktreeのmetadataをpruneすると、リポジトリ内の古いworktree metadataもまとめてpruneします。worktree管理APIはloopbackからのみ利用できます。認証済みのreverse proxy経由では、myboxへloopbackで転送してください
 - **Herdr** — ワークスペース・タブ・ペインの一覧と操作（プロンプト送信・出力参照・キー送信・フォーカス・リネーム・分割・クローズ・リサイズ）。Agent一覧と操作はプロジェクト共通の右サイドバーで提供します。「Start agent」からkindとTabを指定した一般Agentの起動、`done`から`idle`への遷移、未確認完了状態、予約送信、タスクファイルへのリンクなどを利用できます。タスクのファイルからもエージェントを起動できます
 - **ターミナル** — ヘッダーのターミナルボタンで開閉。プロジェクトごとの永続シェルセッションを提供し、タブの表示番号は現在開いているターミナル内で最小の未使用番号を再利用できます。タブはドラッグハンドルで並び替えられます
@@ -238,10 +219,10 @@ myproject/
 ├── _tasks/
 │   └── 20260802_design-the-login-flow/
 │       └── task.md          # フロントマターで status / due / pending_* / tags 等を保持。title はディレクトリ名から導出
-├── _task_triggers/
-│   └── daily_report/
-│       ├── trigger.yaml     # 自動タスクの発動条件と実行設定
-│       └── task.md          # 実行タスクのテンプレート
+├── _agent_crons/
+│   └── daily-summary/
+│       └── cron.yaml        # Codex cron式、timezone、prompt
+├── _task_triggers/          # 廃止済み。既存定義は保持するが実行しない
 ├── notes/
 │   ├── index.md
 │   └── architecture.md
@@ -264,9 +245,10 @@ myproject/
 
 ### 設定ファイル
 
-- `$XDG_CONFIG_HOME/mybox/config.yaml`（デフォルト `~/.config/mybox/config.yaml`）にプロジェクト一覧とデフォルトプロジェクトを保存します。`MYBOX_CONFIG` 環境変数でパスを変更できます。
+- `$XDG_CONFIG_HOME/mybox/config.yaml`（デフォルト `~/.config/mybox/config.yaml`）にプロジェクト一覧、デフォルトプロジェクト、cron有効設定 `agent_cron.enabled` を保存します。`MYBOX_CONFIG` 環境変数でパスを変更できます。cron有効設定がない場合は有効です。
 - お気に入り・最近開いたファイルなどの状態は同じディレクトリの `state.yaml` に保存され、最近開いたファイルはプロジェクト単位で分離されます。ファイルまたはディレクトリを削除すると、対応するお気に入りも自動的に削除されます。
-- 自動化の実行台帳と排他ロックは同じ設定ディレクトリの `automation/` に保存され、プロジェクトには生成されません。
+- cronの状態、実行履歴、scheduler lockは `${XDG_STATE_HOME:-$HOME/.local/state}/myaitoolbox/mybox/agent-cron/<sha256-project-name>/` に保存します。projectのGitには入りません。
+- runtimeの識別にはproject nameを使うため、プロジェクト名を変えると新しいstate領域になります。後で同じ名前を再利用すると、その名前の過去履歴も見えるようになります。
 
 ## 開発
 

@@ -271,60 +271,6 @@ describe('Files graph view integration', () => {
   })
 })
 
-describe('Explorer task trigger actions', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
-  it('runs a trigger directory from the context menu and shows the run result', async () => {
-    const run = vi.spyOn(api, 'runTaskTrigger').mockResolvedValue({
-      id: 'run-1',
-      project: 'demo',
-      trigger_id: 'manual-report',
-      event_id: 'manual:event',
-      status: 'dispatched',
-      task_id: 'task-1',
-      agent_name: 'agent-1',
-      started_at: '2026-09-27T09:00:00Z',
-      finished_at: '2026-09-27T09:00:01Z',
-    })
-    const onChanged = vi.fn().mockResolvedValue(undefined)
-    const onSelect = vi.fn()
-
-    render(
-      <DialogsProvider>
-        <Explorer
-          entries={[
-            { kind: 'dir', name: '_task_triggers', path: '_task_triggers', markdown: false },
-            { kind: 'dir', name: 'manual-report', path: '_task_triggers/manual-report', markdown: false },
-            { kind: 'dir', name: 'incoming', path: '_task_triggers/manual-report/incoming', markdown: false },
-          ]}
-          selected=""
-          onSelect={onSelect}
-          title="Files"
-          onChanged={onChanged}
-          showHidden={true}
-          onToggleHidden={vi.fn()}
-        />
-      </DialogsProvider>,
-    )
-
-    fireEvent.click(screen.getByText('_task_triggers'))
-    fireEvent.click(screen.getByText('manual-report'))
-    fireEvent.contextMenu(screen.getByText('manual-report').closest('li')!)
-    expect(screen.getByTestId('task-trigger-run')).toBeInTheDocument()
-    fireEvent.click(screen.getByTestId('task-trigger-run'))
-
-    await waitFor(() => expect(run).toHaveBeenCalledWith('manual-report'))
-    expect(await screen.findByRole('dialog', { name: 'Run trigger _task_triggers/manual-report' })).toHaveTextContent('task-1')
-    expect(onChanged).toHaveBeenCalledWith('_tasks/task-1/task.md')
-    expect(onSelect).toHaveBeenCalledWith('_tasks/task-1/task.md')
-
-    fireEvent.contextMenu(screen.getByText('incoming').closest('li')!)
-    expect(screen.queryByTestId('task-trigger-run')).not.toBeInTheDocument()
-  })
-})
-
 describe('BrowserPage file reveal', () => {
   afterEach(() => {
     vi.restoreAllMocks()
